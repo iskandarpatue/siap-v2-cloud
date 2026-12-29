@@ -1,0 +1,76 @@
+{
+  "students": 1000,
+  "attendanceRows": 220000,
+  "photo": "none",
+  "tableTotalBytes": 31121408,
+  "tables": [
+    {
+      "table_name": "attendance",
+      "bytes": 30326784
+    },
+    {
+      "table_name": "students",
+      "bytes": 442368
+    },
+    {
+      "table_name": "library_books",
+      "bytes": 32768
+    },
+    {
+      "table_name": "classes",
+      "bytes": 32768
+    },
+    {
+      "table_name": "library_loans",
+      "bytes": 32768
+    },
+    {
+      "table_name": "rate_events",
+      "bytes": 32768
+    },
+    {
+      "table_name": "sessions",
+      "bytes": 24576
+    },
+    {
+      "table_name": "attendance_audit",
+      "bytes": 24576
+    },
+    {
+      "table_name": "users",
+      "bytes": 24576
+    },
+    {
+      "table_name": "activation_pending",
+      "bytes": 24576
+    },
+    {
+      "table_name": "attendance_absence",
+      "bytes": 24576
+    },
+    {
+      "table_name": "security_audit",
+      "bytes": 16384
+    },
+    {
+      "table_name": "attendance_rules",
+      "bytes": 16384
+    },
+    {
+      "table_name": "account_audit",
+      "bytes": 16384
+    },
+    {
+      "table_name": "mfa_accounts",
+      "bytes": 16384
+    },
+    {
+      "table_name": "settings",
+      "bytes": 16384
+    },
+    {
+      "table_name": "activation_invites",
+      "bytes": 16384
+    }
+  ]
+}

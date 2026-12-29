@@ -1,0 +1,62 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto'),fs=require('node:fs'),http=require('node:http');
+const {PGlite}=require('@electric-sql/pglite');
+const {schema,seedAdmin}=require('../scripts/setup');
+const {Db}=require('../lib/db'),{makeHandler}=require('../lib/handler'),mfa=require('../lib/mfa');
+const rand=()=>crypto.randomBytes(24).toString('base64url');
+function decode32(s){let n=0,bits=0,bytes=[];for(const c of s){n=(n<<5)|'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c);bits+=5;if(bits>=8){bits-=8;bytes.push((n>>bits)&255);}}return Buffer.from(bytes);}
+test('End-to-end SIAP V2 with real embedded PostgreSQL, stateless handler recreation and MFA',async t=>{
+ const pg=new PGlite();await pg.waitReady;
+ const key=crypto.randomBytes(32),seed=crypto.randomBytes(20),pass=rand(),host='siap-test.example',origin='https://'+host;
+ await pg.exec('BEGIN;'+schema);
+ const db=new Db(pg);await seedAdmin(db,key,pass,seed);await pg.exec('COMMIT');
+ // PGlite supports one shared connection. Queue test requests like production transaction lock.
+ let gate=Promise.resolve();
+ async function getClient(){let release;const prior=gate;gate=new Promise(r=>release=r);await prior;return {query:(...a)=>pg.query(...a),release};}
+ const make=()=>makeHandler({getClient,getOrigin:()=>origin,getKey:()=>key});
+ // recreate handler for every request to prove state is not held in process memory.
+ const server=http.createServer((req,res)=>make()(req,res));await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(async()=>{await new Promise(r=>server.close(r));await pg.close();});
+ function req(method,url,b,c,reqHost=host,reqOrigin=origin){return new Promise((resolve,reject)=>{const headers={Host:reqHost};if(c)headers.Cookie=c;if(method!=='GET'){headers.Origin=reqOrigin;headers['Content-Type']='application/json';}const q=http.request({host:'127.0.0.1',port:server.address().port,path:url,method,headers},r=>{const chunks=[];r.on('data',d=>chunks.push(d));r.on('end',()=>{const raw=Buffer.concat(chunks).toString();let json;try{json=JSON.parse(raw);}catch{}resolve({status:r.statusCode,headers:r.headers,raw,json});});});q.on('error',reject);q.end(b===undefined||method==='GET'?undefined:JSON.stringify(b));});}
+ const ok=async(m,p,b,c,status=200)=>{const r=await req(m,p,b,c);assert.equal(r.status,status,p+' '+r.raw);return r.json;};
+ const login=(u,p,o)=>req('POST','/api/login',{user:u,password:p,otp:o});
+ const cookie=r=>{assert.equal(r.status,200,r.raw);return r.headers['set-cookie'][0].split(';')[0];};
+ const step=()=>Math.floor(Date.now()/30000),s=step();
+ assert.equal((await req('GET','/api/students')).status,401);
+ assert.equal((await req('GET','/api/health')).json.database,'ready');
+ assert.equal((await req('POST','/api/login',{user:'admin-siap-v2',password:pass,otp:mfa.totp(seed,s-1)},undefined,host,'https://evil.example')).status,403);
+ const ac=cookie(await login('admin-siap-v2',pass,mfa.totp(seed,s-1)));
+ assert.equal((await login('admin-siap-v2',pass,mfa.totp(seed,s-1))).status,401);
+ assert.equal((await ok('GET','/api/me',null,ac)).version,'2.0.0-rc.1');
+ assert.equal((await ok('GET','/api/handler?__siap_route=me',null,ac)).role,'admin');
+ assert.deepEqual(await ok('GET','/api/students',null,ac),[]);
+ const rows=[{nis:'00001',name:'Fiktif A',class:'X A'},{nis:'00002',name:'Fiktif B',class:'X B'}];
+ assert.equal((await ok('POST','/api/import',{rows},ac)).inserted,2);
+ assert.equal((await ok('POST','/api/import',{rows},ac)).skipped,2);
+ const students=await ok('GET','/api/students',null,ac),a=students.find(x=>x.nis==='00001');
+ const card=await ok('GET','/api/students/'+a.id+'/card',null,ac);assert.match(card.token,/^SIAP2-/);assert.match(card.qr,/^data:image\/png/);
+ const scans=await Promise.all([ok('POST','/api/scan',{mode:'arrival',code:card.token},ac),ok('POST','/api/scan',{mode:'arrival',code:card.token},ac)]);
+ assert.deepEqual(scans.map(x=>x.status).sort(),['duplicate','saved']);
+ await ok('POST','/api/scan',{mode:'departure',code:card.token},ac);
+ const recap=await ok('GET','/api/recap',null,ac);assert.equal(recap.total.present,1);assert.equal(recap.total.departed,1);
+ const b=await ok('POST','/api/library/books',{accession:'BK-1',title:'Buku Fiktif',category:'Teks'},ac,201);
+ const book=await ok('GET','/api/library/books/'+b.id+'/qr',null,ac);assert.match(book.token,/^SIAPB2-/);
+ await ok('POST','/api/library/borrow',{member:card.token,book:book.token},ac,201);
+ assert.equal((await req('POST','/api/library/borrow',{member:card.token,book:book.token},ac)).status,409);
+ await ok('POST','/api/library/return',{book:book.token},ac);
+ const temp=rand(),pw=rand(),user='wali-fiktif';
+ await ok('POST','/api/users',{login:user,display_name:'Wali Fiktif',role:'teacher',class_name:'X A',password:temp},ac,201);
+ const id=(await ok('GET','/api/users',null,ac))[0].id;
+ const inv=await ok('POST','/api/users/'+id+'/mfa-invite',{password:pass,otp:mfa.totp(seed,s)},ac);
+ const act=await ok('POST','/api/mfa/activate/start',{user,password:temp,code:inv.code});
+ const us=step(),userSeed=decode32(act.setupKey);
+ await ok('POST','/api/mfa/activate/finish',{ticket:act.ticket,password:pw,otp:mfa.totp(userSeed,us-1)});
+ const uc=cookie(await login(user,pw,mfa.totp(userSeed,us)));
+ const scoped=await ok('GET','/api/students',null,uc);assert.equal(scoped.length,1);assert.equal(scoped[0].class,'X A');assert(!('token' in scoped[0]));
+ assert.equal((await req('GET','/api/students/'+a.id+'/card',null,uc)).status,403);
+ assert.equal((await req('GET','/api/recap?class=X%20B',null,uc)).status,403);
+ for(const endpoint of ['/api/users','/api/library/books','/api/backup-status'])assert.equal((await req('GET',endpoint,null,uc)).status,403);
+ for(let i=0;i<5;i++)assert.equal((await login('unknown-user','wrong','000000')).status,401);
+ assert.equal((await login('unknown-user','wrong','000000')).status,429);
+ await ok('POST','/api/logout',{},uc);assert.equal((await req('GET','/api/me',null,uc)).status,401);
+ assert.equal((await req('PUT','/api/users/0',{login:'evil'},ac)).status,403);
+});
