@@ -16,7 +16,7 @@ test('End-to-end SIAP V2 with real embedded PostgreSQL, stateless handler recrea
  const make=()=>makeHandler({getClient,getOrigin:()=>origin,getKey:()=>key});
  // recreate handler for every request to prove state is not held in process memory.
  const server=http.createServer((req,res)=>make()(req,res));await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(async()=>{await new Promise(r=>server.close(r));await pg.close();});
- function req(method,url,b,c,reqHost=host,reqOrigin=origin){return new Promise((resolve,reject)=>{const headers={Host:reqHost};if(c)headers.Cookie=c;if(method!=='GET'){headers.Origin=reqOrigin;headers['Content-Type']='application/json';}const q=http.request({host:'127.0.0.1',port:server.address().port,path:url,method,headers},r=>{const chunks=[];r.on('data',d=>chunks.push(d));r.on('end',()=>{const raw=Buffer.concat(chunks).toString();let json;try{json=JSON.parse(raw);}catch{}resolve({status:r.statusCode,headers:r.headers,raw,json});});});q.on('error',reject);q.end(b===undefined||method==='GET'?undefined:JSON.stringify(b));});}
+ function req(method,url,b,c,reqHost=host,reqOrigin=origin){return new Promise((resolve,reject)=>{const headers={Host:reqHost};if(c)headers.Cookie=c;if(method!=='GET'){headers.Origin=reqOrigin;headers['Content-Type']='application/json';if(b!==undefined)headers['Content-Length']=Buffer.byteLength(JSON.stringify(b));}const q=http.request({host:'127.0.0.1',port:server.address().port,path:url,method,headers},r=>{const chunks=[];r.on('data',d=>chunks.push(d));r.on('end',()=>{const raw=Buffer.concat(chunks).toString();let json;try{json=JSON.parse(raw);}catch{}resolve({status:r.statusCode,headers:r.headers,raw,json});});});q.on('error',reject);q.end(b===undefined||method==='GET'?undefined:JSON.stringify(b));});}
  const ok=async(m,p,b,c,status=200)=>{const r=await req(m,p,b,c);assert.equal(r.status,status,p+' '+r.raw);return r.json;};
  const login=(u,p,o)=>req('POST','/api/login',{user:u,password:p,otp:o});
  const cookie=r=>{assert.equal(r.status,200,r.raw);return r.headers['set-cookie'][0].split(';')[0];};
@@ -53,6 +53,47 @@ test('End-to-end SIAP V2 with real embedded PostgreSQL, stateless handler recrea
  const uc=cookie(await login(user,pw,mfa.totp(userSeed,us)));
  const scoped=await ok('GET','/api/students',null,uc);assert.equal(scoped.length,1);assert.equal(scoped[0].class,'X A');assert(!('token' in scoped[0]));
  assert.equal((await req('GET','/api/students/'+a.id+'/card',null,uc)).status,403);
+ // A new student can be removed, but only by an administrator with a valid same-origin session.
+ const createStudent=async(n)=>ok('POST','/api/students',{nis:'DEL-'+n,name:'Fiktif Hapus '+n,class:'X B'},ac,201);
+ const unused=await createStudent('unused'), unusedUrl='/api/students/'+unused.id;
+ const unusedCard=await ok('GET',unusedUrl+'/card',null,ac);
+ assert.equal((await req('DELETE',unusedUrl,{})).status,401);
+ assert.equal((await req('DELETE',unusedUrl,{},uc)).status,403);
+ assert.equal((await req('DELETE',unusedUrl,{},ac,host,'https://evil.example')).status,403);
+ await ok('DELETE',unusedUrl,{},ac);
+ assert.equal((await req('GET',unusedUrl+'/card',null,ac)).status,404);
+ assert.equal((await req('DELETE',unusedUrl,{},ac)).status,404);
+ assert(!(await ok('GET','/api/students',null,ac)).some(x=>x.id===unused.id));
+ assert.equal((await req('POST','/api/scan',{mode:'arrival',code:unusedCard.token},ac)).status,404);
+ const audit=(await pg.query("SELECT count(*)::int AS n FROM siap_v2.account_audit WHERE action='Hapus murid tanpa riwayat' AND target=$1",['ID murid '+unused.id])).rows[0];
+ assert.equal(audit.n,1);
+ // Check each history table independently (even a returned library loan prevents deletion).
+ const day=(await ok('GET','/api/me',null,ac)).day;
+ const attended=await createStudent('attendance');
+ const attendedCard=await ok('GET','/api/students/'+attended.id+'/card',null,ac);
+ await ok('POST','/api/scan',{mode:'arrival',code:attendedCard.token},ac);
+ const absent=await createStudent('absence');
+ await pg.query("INSERT INTO siap_v2.attendance_absence(student_id,day,status) VALUES($1,$2,'Izin')",[absent.id,day]);
+ const corrected=await createStudent('audit');
+ await pg.query("INSERT INTO siap_v2.attendance_audit(student_id,day,actor,changed_at,reason,before_json,after_json) VALUES($1,$2,'admin-siap-v2',$3,'Uji','{}','{}')",[corrected.id,day,new Date().toISOString()]);
+ const borrower=await createStudent('library');
+ const borrowerCard=await ok('GET','/api/students/'+borrower.id+'/card',null,ac);
+ await ok('POST','/api/library/borrow',{member:borrowerCard.token,book:book.token},ac,201);
+ assert.equal((await req('DELETE','/api/students/'+borrower.id,{},ac)).status,409);
+ await ok('POST','/api/library/return',{book:book.token},ac);
+ for(const protectedStudent of [a,attended,absent,corrected,borrower]){
+   const path='/api/students/'+protectedStudent.id;
+   assert.equal((await req('DELETE',path,{},ac)).status,409);
+   assert.equal((await req('GET',path+'/card',null,ac)).status,200);
+ }
+ for(const [table,student] of [['attendance',attended],['attendance_absence',absent],['attendance_audit',corrected],['library_loans',borrower]]){
+   assert.equal((await pg.query('SELECT count(*)::int AS n FROM siap_v2.'+table+' WHERE student_id=$1',[student.id])).rows[0].n,1);
+ }
+ // Inactive status remains available instead of deleting a historical record.
+ await ok('PUT','/api/students/'+attended.id,{name:'Fiktif Hapus attendance',nis:'DEL-attendance',class:'X B',active:false},ac);
+ assert.equal((await ok('GET','/api/students',null,ac)).find(x=>x.id===attended.id).active,0);
+ assert.equal((await pg.query('SELECT count(*)::int AS n FROM siap_v2.attendance WHERE student_id=$1',[attended.id])).rows[0].n,1);
+
  assert.equal((await req('GET','/api/recap?class=X%20B',null,uc)).status,403);
  for(const endpoint of ['/api/users','/api/library/books','/api/backup-status'])assert.equal((await req('GET',endpoint,null,uc)).status,403);
  for(let i=0;i<5;i++)assert.equal((await login('unknown-user','wrong','000000')).status,401);

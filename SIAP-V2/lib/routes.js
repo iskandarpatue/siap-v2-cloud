@@ -832,6 +832,18 @@ async function route(req, res, db, mfaKey) {
       const id = Number(match[1]);
       const s = await db.prepare('SELECT * FROM students WHERE id=?').get(id);
       if (!s) return err(res, 404, 'Murid tidak ditemukan.');
+      if (!match[2] && m === 'DELETE') {
+        if (actor.role !== 'admin') return err(res, 403, 'Hanya administrator yang dapat menghapus murid.');
+        // Only unused records can be removed. Never cascade-delete attendance or loan history.
+        const removed = await db.prepare(`DELETE FROM students AS s WHERE s.id=?
+          AND NOT EXISTS (SELECT 1 FROM attendance WHERE student_id=s.id)
+          AND NOT EXISTS (SELECT 1 FROM attendance_absence WHERE student_id=s.id)
+          AND NOT EXISTS (SELECT 1 FROM attendance_audit WHERE student_id=s.id)
+          AND NOT EXISTS (SELECT 1 FROM library_loans WHERE student_id=s.id)`).run(id);
+        if (removed.changes !== 1) return err(res, 409, 'Murid memiliki riwayat presensi, koreksi, atau peminjaman. Gunakan Edit → Status Tidak aktif agar riwayat tetap tersimpan.');
+        await auditAccount(actor.login, 'Hapus murid tanpa riwayat', 'ID murid ' + id);
+        return json(res, 200, {ok: true});
+      }
       if (!match[2] && m === 'PUT') {
         const b = await read(req);
         const vals = studentInput(b);
@@ -1031,6 +1043,7 @@ async function route(req, res, db, mfaKey) {
     if (res.headersSent || res.destroyed) return res.destroy();
     if (e instanceof InputError) return err(res, e.status, e.message);
     if (e.code === '23505') return err(res, 409, 'NIS atau nama rombel sudah terdaftar.');
+    if (e.code === '23503' && m === 'DELETE' && /^\/api\/students\/\d+$/.test(p)) return err(res, 409, 'Murid memiliki riwayat yang terkait. Gunakan Edit → Status Tidak aktif.');
     if (e.code === '55P03' || e.code === '57014') return err(res, 503, 'Server sedang sibuk. Coba kembali sebentar.');
     if (e instanceof SyntaxError) return err(res, 400, 'Format permintaan tidak valid.');
     if (typeof e.message === 'string' && e.message.startsWith('Isi ')) return err(res, 400, e.message);
