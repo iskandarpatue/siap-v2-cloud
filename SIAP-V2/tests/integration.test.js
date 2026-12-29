@@ -13,7 +13,8 @@ test('End-to-end SIAP V2 with real embedded PostgreSQL, stateless handler recrea
  // PGlite supports one shared connection. Queue test requests like production transaction lock.
  let gate=Promise.resolve();
  async function getClient(){let release;const prior=gate;gate=new Promise(r=>release=r);await prior;return {query:(...a)=>pg.query(...a),release};}
- const make=()=>makeHandler({getClient,getOrigin:()=>origin,getKey:()=>key});
+ let siteRole='primary';
+ const make=()=>makeHandler({getClient,getOrigin:()=>origin,getKey:()=>key,getSiteRole:()=>siteRole});
  // recreate handler for every request to prove state is not held in process memory.
  const server=http.createServer((req,res)=>make()(req,res));await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(async()=>{await new Promise(r=>server.close(r));await pg.close();});
  function req(method,url,b,c,reqHost=host,reqOrigin=origin){return new Promise((resolve,reject)=>{const headers={Host:reqHost};if(c)headers.Cookie=c;if(method!=='GET'){headers.Origin=reqOrigin;headers['Content-Type']='application/json';if(b!==undefined)headers['Content-Length']=Buffer.byteLength(JSON.stringify(b));}const q=http.request({host:'127.0.0.1',port:server.address().port,path:url,method,headers},r=>{const chunks=[];r.on('data',d=>chunks.push(d));r.on('end',()=>{const raw=Buffer.concat(chunks).toString();let json;try{json=JSON.parse(raw);}catch{}resolve({status:r.statusCode,headers:r.headers,raw,json});});});q.on('error',reject);q.end(b===undefined||method==='GET'?undefined:JSON.stringify(b));});}
@@ -100,4 +101,24 @@ test('End-to-end SIAP V2 with real embedded PostgreSQL, stateless handler recrea
  assert.equal((await login('unknown-user','wrong','000000')).status,429);
  await ok('POST','/api/logout',{},uc);assert.equal((await req('GET','/api/me',null,uc)).status,401);
  assert.equal((await req('PUT','/api/users/0',{login:'evil'},ac)).status,403);
+ // Switch only the test deployment into standby. Verify business records do not change.
+ siteRole='standby';
+ assert.equal((await ok('GET','/api/health')).siteRole,'standby');
+ const readOnly=await ok('GET','/api/me',null,ac);
+ assert.equal(readOnly.siteRole,'standby');assert.deepEqual(readOnly.tabs,['dashboard','report','recap','backup']);
+ const original=await ok('GET','/api/students',null,ac);
+ const protectedStates=await pg.query('SELECT (SELECT count(*)::int FROM siap_v2.attendance) AS attendance,(SELECT count(*)::int FROM siap_v2.library_loans) AS loans');
+ const blocked=[['POST','/api/scan',{mode:'arrival',code:card.token}],['POST','/api/handler?__siap_route=scan',{mode:'arrival',code:card.token}],['POST','/api/students',{nis:'blocked',name:'Blocked',class:'X A'}],['DELETE','/api/students/'+a.id,{}],['PUT','/api/students/'+a.id,{name:'Blocked'}],['PUT','/api/attendance-correction',{}],['POST','/api/library/borrow',{member:card.token,book:book.token}],['POST','/api/library/return',{book:book.token}],['POST','/api/users',{}],['PUT','/api/settings',{}],['POST','/api/mfa/activate/start',{}]];
+ for(const [method,path,body] of blocked)assert.equal((await req(method,path,body,ac)).status,423,path);
+ assert.deepEqual(await ok('GET','/api/students',null,ac),original);
+ assert.deepEqual((await pg.query('SELECT (SELECT count(*)::int FROM siap_v2.attendance) AS attendance,(SELECT count(*)::int FROM siap_v2.library_loans) AS loans')).rows,protectedStates.rows);
+ assert.equal((await login(user,pw,mfa.totp(userSeed,step()))).status,401);
+ await ok('POST','/api/logout',{},ac);
+ const standbyAdmin=cookie(await login('admin-siap-v2',pass,mfa.totp(seed,step()+1)));
+ assert.equal((await ok('GET','/api/me',null,standbyAdmin)).siteRole,'standby');
+ await ok('POST','/api/logout',{},standbyAdmin);
+ // Without an explicit configuration, fail safe in standby; a typo fails closed.
+ siteRole=undefined;assert.equal((await ok('GET','/api/health')).siteRole,'standby');
+ siteRole='typo';assert.equal((await req('GET','/api/health')).status,503);
+ siteRole='primary';assert.equal((await ok('GET','/api/health')).siteRole,'primary');
 });

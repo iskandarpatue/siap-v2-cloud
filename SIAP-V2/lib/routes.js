@@ -15,7 +15,7 @@ const DUMMY = {
   salt: dummySalt,
   digest: crypto.scryptSync(crypto.randomBytes(32), dummySalt, 64).toString('hex')
 };
-async function route(req, res, db, mfaKey) {
+async function route(req, res, db, mfaKey, siteRole = 'standby') {
   const username = 'admin-siap-v2';
   const adminAccount = await db.prepare("SELECT * FROM users WHERE id=0 AND active=1 AND role='admin'").get();
   const sessions = new Sessions(db),
@@ -298,7 +298,9 @@ async function route(req, res, db, mfaKey) {
   };
   try {
     if (!p.startsWith('/api/')) return err(res, 404, 'Tidak ditemukan');
-    if (p === '/api/health' && m === 'GET') return json(res, 200, {ok:true, version:'2.0.0-rc.1', database:'ready', mode:'acceptance'});
+    if (p === '/api/health' && m === 'GET') return json(res, 200, {ok:true, version:'2.0.0-rc.1', database:'ready', mode:'acceptance', siteRole});
+    // Recovery snapshots are not a second operational database. Only authentication/session writes are permitted.
+    if (siteRole !== 'primary' && m !== 'GET' && !(m === 'POST' && ['/api/login','/api/logout'].includes(p))) return err(res, 423, 'SIAP Recovery sedang standby (baca saja). Pencatatan dan perubahan data dinonaktifkan.');
     if (p === '/api/login' && m === 'POST') {
       const b = await read(req);
       const login = typeof b.user === 'string' ? b.user.trim().toLowerCase().slice(0, 100) : '';
@@ -307,7 +309,7 @@ async function route(req, res, db, mfaKey) {
       const wait = await loginThrottle.check(key);
       if (wait) return limited(res, wait);
       let account = null;
-      if (login === username.toLowerCase()) account = adminAccount;else if (/^[a-z0-9_.-]{3,40}$/.test(login)) account = (await db.prepare('SELECT * FROM users WHERE login=? AND active=1').get(login)) || null;
+      if (login === username.toLowerCase()) account = adminAccount;else if (siteRole === 'primary' && /^[a-z0-9_.-]{3,40}$/.test(login)) account = (await db.prepare('SELECT * FROM users WHERE login=? AND active=1').get(login)) || null;
       // Lakukan scrypt juga untuk akun tak dikenal; tidak mencatat password/IP/token.
       const verified = checkSecret(pw, account || dummyAccount);
       if (!account || !verified || !pw || !(await mfa.verify(db, mfaKey, account.id, b.otp))) {
@@ -405,18 +407,24 @@ async function route(req, res, db, mfaKey) {
         ok: true
       });
     }
+    if (siteRole !== 'primary' && actor.id !== 0) {
+      await sessions.delete(sid);
+      res.setHeader('Set-Cookie', '__Host-siap-v2=' + cookieOpts + '; Max-Age=0');
+      return err(res, 403, 'Website standby hanya dapat diperiksa oleh administrator.');
+    }
     if (p === '/api/me' && m === 'GET') return json(res, 200, {
       day: today(),
       demo: true,
       version: '2.0.0-rc.1',
       stage: 'acceptance',
+      siteRole,
       login: actor.login,
       name: actor.display_name,
       role: actor.role,
       class_name: actor.class_name,
       must_change: !!actor.must_change,
       mfa_reset_at: actor.mfa_reset_at || null,
-      tabs: actor.must_change ? ['password'] : roleTabs[actor.role]
+      tabs: siteRole !== 'primary' ? ['dashboard','report','recap','backup'] : actor.must_change ? ['password'] : roleTabs[actor.role]
     });
     if (p === '/api/password' && m === 'PUT' && actor.id !== 0) {
       const b = await read(req);

@@ -31,7 +31,7 @@ function routeUrl(raw){
  if(u.pathname==='/api/handler'){const path=u.searchParams.get('__siap_route');if(!path||!(/^[a-zA-Z0-9_\/-]+$/.test(path)))return null;u.pathname='/api/'+path.replace(/^\/+/, '');}
  u.searchParams.delete('__siap_route');return u.pathname+u.search;
 }
-function makeHandler({getClient,getOrigin,getKey}){
+function makeHandler({getClient,getOrigin,getKey,getSiteRole=()=>undefined}){
  return async(req,res)=>{
   let client,tx=false;
   try{
@@ -41,11 +41,13 @@ function makeHandler({getClient,getOrigin,getKey}){
    const target=routeUrl(req.url);
    if(!target||!target.startsWith('/api/'))return send(res,404,'Tidak ditemukan.');
    if(!['GET','POST','PUT','DELETE'].includes(req.method))return send(res,405,'Metode tidak didukung.');
+   const siteRole=getSiteRole()||'standby';
+   if(!['primary','standby'].includes(siteRole))return send(res,503,'Konfigurasi SIAP_SITE_ROLE tidak valid.');
    req.siapUrl=target;req.siapBody=await parseBody(req);
    const key=getKey();if(!Buffer.isBuffer(key)||key.length!==32)return send(res,503,'Konfigurasi MFA belum valid.');
    client=await getClient();tx=true;await startTx(client);
    const db=new Db(client),buffer=new Response();
-   await route(req,buffer,db,key);
+   await route(req,buffer,db,key,siteRole);
    if(db.inner||buffer.status>=500){await client.query('ROLLBACK');tx=false;if(db.inner)return send(res,500,'Transaksi belum selesai.');}
    else{await client.query('COMMIT');tx=false;}
    res.writeHead(buffer.status,buffer.headers);res.end(buffer.body);
@@ -53,5 +55,5 @@ function makeHandler({getClient,getOrigin,getKey}){
   finally{if(client)client.release?.();}
  };
 }
-const handler=makeHandler({getClient:()=>runtimePool().connect(),getOrigin:()=>process.env.SIAP_ORIGIN,getKey:()=>Buffer.from(process.env.SIAP_MFA_KEY||'','base64')});
+const handler=makeHandler({getClient:()=>runtimePool().connect(),getOrigin:()=>process.env.SIAP_ORIGIN,getKey:()=>Buffer.from(process.env.SIAP_MFA_KEY||'','base64'),getSiteRole:()=>process.env.SIAP_SITE_ROLE});
 module.exports={makeHandler,handler,common};
