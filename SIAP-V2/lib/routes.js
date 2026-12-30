@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const mfa = require('./mfa');
+const {kbm}=require('./kbm');
 const {
   Sessions,
   PersistentThrottle,
@@ -32,12 +33,14 @@ async function route(req, res, db, mfaKey, siteRole = 'standby') {
   const u = new URL(req.siapUrl, 'https://siap.invalid'),
     p = u.pathname,
     m = req.method;
-  const roles = ['principal', 'teacher', 'attendance', 'library'];
+  const roles = ['principal', 'teacher', 'attendance', 'library', 'subject_teacher', 'piket'];
   const roleTabs = {
-    admin: ['dashboard', 'classes', 'settings', 'students', 'scan', 'schedule', 'report', 'recap', 'library', 'accounts', 'backup'],
-    principal: ['dashboard', 'report', 'recap', 'password'],
-    teacher: ['dashboard', 'report', 'recap', 'password'],
-    attendance: ['scan', 'password'],
+    admin: ['dashboard', 'classes', 'settings', 'students', 'scan', 'schedule', 'report', 'recap', 'library', 'accounts', 'kbm', 'backup'],
+    principal: ['dashboard', 'report', 'recap', 'kbm', 'password'],
+    teacher: ['dashboard', 'report', 'recap', 'kbm', 'password'],
+    attendance: ['scan', 'kbm', 'password'],
+    subject_teacher: ['kbm','password'],
+    piket: ['kbm','password'],
     library: ['library', 'password']
   };
   const userList = async () => await db.prepare('SELECT id,login,display_name,role,class_name,active,must_change,mfa_reset_at,EXISTS(SELECT 1 FROM mfa_accounts WHERE user_id=users.id) AS mfa_enabled FROM users WHERE id>0 ORDER BY login').all();
@@ -298,7 +301,7 @@ async function route(req, res, db, mfaKey, siteRole = 'standby') {
   };
   try {
     if (!p.startsWith('/api/')) return err(res, 404, 'Tidak ditemukan');
-    if (p === '/api/health' && m === 'GET') return json(res, 200, {ok:true, version:'2.0.0-rc.1', database:'ready', mode:'acceptance', siteRole});
+    if (p === '/api/health' && m === 'GET') return json(res, 200, {ok:true, version:'2.0.0-rc.1', database:'ready', mode:'acceptance', kbmVersion:'2.1.0-rc.1', siteRole});
     // Recovery snapshots are not a second operational database. Only authentication/session writes are permitted.
     if (siteRole !== 'primary' && m !== 'GET' && !(m === 'POST' && ['/api/login','/api/logout'].includes(p))) return err(res, 423, 'SIAP Recovery sedang standby (baca saja). Pencatatan dan perubahan data dinonaktifkan.');
     if (p === '/api/login' && m === 'POST') {
@@ -424,7 +427,7 @@ async function route(req, res, db, mfaKey, siteRole = 'standby') {
       class_name: actor.class_name,
       must_change: !!actor.must_change,
       mfa_reset_at: actor.mfa_reset_at || null,
-      tabs: siteRole !== 'primary' ? ['dashboard','report','recap','backup'] : actor.must_change ? ['password'] : roleTabs[actor.role]
+      tabs: siteRole !== 'primary' ? ['dashboard','report','recap',...((await db.prepare("SELECT to_regclass('siap_v2.kbm_sessions') IS NOT NULL AS ready").get()).ready?['kbm']:[]),'backup'] : actor.must_change ? ['password'] : roleTabs[actor.role]
     });
     if (p === '/api/password' && m === 'PUT' && actor.id !== 0) {
       const b = await read(req);
@@ -447,6 +450,7 @@ async function route(req, res, db, mfaKey, siteRole = 'standby') {
         ok: true
       });
     }
+    if(p.startsWith('/api/kbm/')) return await kbm({db,actor,p,m,u,b:req.siapBody,siteRole,respond:(status,data)=>json(res,status,data)});
     if (!allowed(actor, p, m)) return err(res, 403, actor.must_change ? 'Ganti password awal terlebih dahulu.' : 'Anda tidak memiliki hak akses untuk fitur ini.');
     // Reset MFA is never a login shortcut. Reverify the administrator with
     // a single-use fresh OTP; revoke the target's old MFA/password/session.

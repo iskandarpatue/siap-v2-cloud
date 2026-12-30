@@ -1,0 +1,84 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),crypto=require('node:crypto');
+const {PGlite}=require('@electric-sql/pglite'),{Db}=require('../lib/db'),{schema,seedAdmin}=require('../scripts/setup'),{kbm,locationResult}=require('../lib/kbm'),backup=require('../scripts/backup-format');
+const {makeHandler}=require('../lib/handler'),{Sessions}=require('../lib/cloud-security');
+const http=require('node:http');
+test('KBM additive migration, teacher/piket scope, checkpoints, privacy, backup/restore',async t=>{
+ const src=new PGlite(),dst=new PGlite();await src.waitReady;await dst.waitReady;t.after(async()=>{await src.close();await dst.close();});
+ const key=crypto.randomBytes(32),pw=crypto.randomBytes(24).toString('hex'),seed=crypto.randomBytes(20);
+ const old=schema.split('-- Additive SIAP KBM upgrade.')[0];
+ await src.exec('BEGIN;'+old);await seedAdmin(new Db(src),key,pw,seed);await src.exec('COMMIT');
+ await src.exec("INSERT INTO siap_v2.classes VALUES('X A'); INSERT INTO siap_v2.students(nis,name,class,token) VALUES('TEST','Fiktif','X A','t'); CREATE ROLE siap_runtime; GRANT USAGE ON SCHEMA siap_v2 TO siap_runtime;");
+ const migration=fs.readFileSync(require('node:path').join(__dirname,'../supabase/migrations/210_kbm.sql'),'utf8');
+ for(let i=0;i<2;i++)await src.exec('BEGIN;'+migration+';COMMIT');
+ assert.equal((await src.query('SELECT count(*)::int AS n FROM siap_v2.students')).rows[0].n,1);
+ await src.exec("SET ROLE siap_runtime");await src.query('SELECT * FROM siap_v2.kbm_sessions');await assert.rejects(()=>src.query('CREATE TABLE siap_v2.not_allowed(id int)'),/permission denied/);await src.exec("RESET ROLE; CREATE ROLE anon; SET ROLE anon");await assert.rejects(()=>src.query('SELECT * FROM siap_v2.kbm_sessions'),/permission denied/);await src.exec('RESET ROLE');
+ await src.exec("SET search_path=siap_v2,pg_catalog");
+ const ins=async(login,role)=>{const r=await src.query("INSERT INTO users(login,display_name,role,salt,digest,must_change) VALUES($1,$1,$2,'s','d',0) RETURNING *",[login,role]);return r.rows[0];};
+ const admin=(await src.query('SELECT * FROM users WHERE id=0')).rows[0],guru=await ins('guru-fiktif','subject_teacher'),guru2=await ins('guru-lain','teacher'),piket=await ins('piket','piket'),head=await ins('kepsek','principal'),lib=await ins('lib','library');
+ const db=new Db(src);let now=Date.parse('2027-01-04T07:55:00+08:00');
+ async function call(actor,m,p,b={},siteRole='primary'){
+  let result;await src.exec('BEGIN; SET LOCAL search_path=siap_v2,pg_catalog;');
+  try{await kbm({actor,db,m,p:p.split('?')[0],u:new URL(p,'https://siap.invalid'),b,siteRole,now,respond:(status,data)=>{result={status,data};}});await src.exec('COMMIT');return result;}catch(e){await src.exec('ROLLBACK');throw e;}
+ }
+ async function ok(actor,m,p,b={},status=200){const r=await call(actor,m,p,b);assert.equal(r.status,status,JSON.stringify(r));return r.data;}
+ assert.equal((await call(guru,'PUT','/api/kbm/config',{})).status,403);
+ assert.equal((await call(lib,'GET','/api/kbm/sessions')).status,403);
+ await ok(admin,'PUT','/api/kbm/config',{latitude:0,longitude:0,radius:100,accuracy:50});
+ const room=await ok(admin,'POST','/api/kbm/rooms',{name:'Ruang X A'},201);
+ const qr=await ok(admin,'GET','/api/kbm/rooms/'+room.id+'/qr');assert.match(qr.qr,/^data:image\/png/);
+ assert.equal((await call(guru,'GET','/api/kbm/rooms/'+room.id+'/qr')).status,403);
+ const plan={teacher_id:guru.id,class_name:'X A',room_id:room.id,subject:'Fisika',period:'1–2',day:'2027-01-04',starts:'08:00',ends:'09:30',repeat:2};
+ assert.equal((await ok(admin,'POST','/api/kbm/sessions',plan,201)).created,2);
+ assert.equal((await call(admin,'POST','/api/kbm/sessions',plan)).status,409);
+ assert.equal((await ok(guru2,'GET','/api/kbm/sessions?day=2027-01-04')).rows.length,0);
+ assert.equal((await ok(guru,'GET','/api/kbm/sessions?day=2027-01-04&to=2027-01-11')).rows.length,2);
+ assert.equal((await call(guru,'GET','/api/kbm/sessions?day=2027-01-04&to=2027-03-01')).status,400);
+ const row=(await ok(guru,'GET','/api/kbm/sessions?day=2027-01-04')).rows[0],id=row.id,event='/api/kbm/sessions/'+id+'/event';
+ assert.deepEqual(row.actions,['in']);
+ assert.equal((await call(guru2,'POST',event,{phase:'in'})).status,404);
+ assert.equal((await call(piket,'POST',event,{phase:'in'})).status,403);
+ assert.equal((await call(guru,'POST',event,{phase:'mid'})).status,409);
+ const body={phase:'in',note:'Tujuan Fiktif',confirmed:true,code:qr.code,location:{lat:0,lon:0,accuracy:10}};
+ assert.equal((await call(guru,'POST',event,{...body,code:'wrong'})).status,409);
+ assert.equal((await call(guru,'POST',event,{...body,confirmed:false})).status,400);
+ await ok(guru,'POST',event,body,201);
+ assert.equal((await call(guru,'POST',event,body)).status,409);
+ assert.equal((await call(admin,'POST','/api/kbm/sessions/'+id+'/cancel')).status,409);
+ now=Date.parse('2027-01-04T08:37:00+08:00');
+ await ok(guru,'POST',event,{...body,phase:'mid',note:''},201);
+ now=Date.parse('2027-01-04T09:27:00+08:00');
+ await ok(guru,'POST',event,{...body,phase:'out',note:'Selesai'},201);
+ const report=(await ok(head,'GET','/api/kbm/sessions?day=2027-01-04')).rows[0];
+ assert.match(report.status,/^Lengkap/);assert.equal(report.events.length,3);assert(!JSON.stringify(report).includes('"latitude"'));assert(!JSON.stringify(report).includes('"code"'));
+ const review='/api/kbm/sessions/'+id+'/review';assert.equal((await call(head,'POST',review,{outcome:'confirmed',note:'Dicek'})).status,403);
+ await ok(piket,'POST',review,{outcome:'confirmed',note:'Dicek langsung'},201);
+ assert.equal((await call(guru,'POST',review,{outcome:'confirmed',note:'Dicek'})).status,403);
+ assert.equal((await call(admin,'POST',review,{outcome:'confirmed',note:'Dicek'},'standby')).status,423);
+ now=Date.parse('2027-01-11T08:05:00+08:00');
+ const next=(await ok(guru,'GET','/api/kbm/sessions?day=2027-01-11')).rows[0],evt='/api/kbm/sessions/'+next.id+'/event';
+ assert.equal((await call(guru,'POST',evt,{...body,location:null})).status,409);
+ assert.equal((await ok(guru,'POST',evt,{...body,location:null,requestReview:true},201)).needsReview,true);
+ now=Date.parse('2027-01-11T08:10:00+08:00');
+ assert.equal((await ok(guru,'POST',evt,{...body,phase:'out',note:'Keluar awal'},201)).needsReview,true);
+ assert.equal((await ok(piket,'GET','/api/kbm/sessions?day=2027-01-11')).rows[0].status,'Perlu verifikasi');
+ const cfg={latitude:0,longitude:0,radius:100,accuracy:50};
+ assert.equal(locationResult(cfg,{lat:0,lon:0,accuracy:60}),'uncertain');assert.equal(locationResult(cfg,{lat:1,lon:0,accuracy:10}),'outside');
+ await dst.exec('BEGIN;'+schema);await seedAdmin(new Db(dst),crypto.randomBytes(32),pw,seed);await dst.exec('COMMIT');
+ const snap=await backup.snapshot(src,key);assert.equal(snap.tables.kbm_events.length,5);
+ const restored=backup.open(backup.seal(snap,pw),pw);await backup.restoreFresh(dst,restored);
+ assert.deepEqual((await dst.query('SELECT * FROM siap_v2.kbm_events ORDER BY session_id,phase')).rows,(await src.query('SELECT * FROM siap_v2.kbm_events ORDER BY session_id,phase')).rows);
+ const legacy={...snap,format:'SIAP-V2-RC1',tables:Object.fromEntries(Object.entries(snap.tables).filter(([k])=>!k.startsWith('kbm_')))};
+ const upgraded=backup.open(backup.seal(legacy,pw),pw);assert.deepEqual(upgraded.tables.kbm_sessions,[]);
+ // HTTP handler integration: exact origin matching, valid session, role and standby guard.
+ const sid=await new Sessions(db).create(guru.id),asAdmin=await new Sessions(db).create(admin.id);
+ let role='primary',gate=Promise.resolve();
+ const handler=makeHandler({getClient:async()=>{let release;const prev=gate;gate=new Promise(r=>release=r);await prev;return {query:(...args)=>src.query(...args),release};},getOrigin:()=> 'https://main.example',getExtraOrigin:()=> 'https://custom.example',getKey:()=>key,getSiteRole:()=>role});
+ const server=http.createServer(handler);await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
+ function req(method,path,host,origin,id,b){return new Promise((resolve,reject)=>{const q=http.request({host:'127.0.0.1',port:server.address().port,path,method,headers:{Host:host,Origin:origin,'Content-Type':'application/json',...(id?{Cookie:'__Host-siap-v2='+id}:{})}},r=>{let body='';r.on('data',s=>body+=s);r.on('end',()=>resolve({status:r.statusCode,body}));});q.on('error',reject);q.end(b?JSON.stringify(b):undefined);});}
+ assert.equal((await req('GET','/api/kbm/sessions','custom.example','https://custom.example',sid)).status,200);
+ assert.equal((await req('GET','/api/kbm/sessions','custom.example','https://custom.example')).status,401);
+ assert.equal((await req('POST',event,'custom.example','https://main.example',sid,body)).status,403);
+ assert.equal((await req('GET','/api/kbm/sessions','bad.example','https://bad.example',sid)).status,403);
+ role='standby';assert.equal((await req('POST',review,'custom.example','https://custom.example',asAdmin,{outcome:'confirmed',note:'test'})).status,423);
+});

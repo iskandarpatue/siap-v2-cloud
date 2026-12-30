@@ -105,7 +105,7 @@ test('End-to-end SIAP V2 with real embedded PostgreSQL, stateless handler recrea
  siteRole='standby';
  assert.equal((await ok('GET','/api/health')).siteRole,'standby');
  const readOnly=await ok('GET','/api/me',null,ac);
- assert.equal(readOnly.siteRole,'standby');assert.deepEqual(readOnly.tabs,['dashboard','report','recap','backup']);
+ assert.equal(readOnly.siteRole,'standby');assert.deepEqual(readOnly.tabs,['dashboard','report','recap','kbm','backup']);
  const original=await ok('GET','/api/students',null,ac);
  const protectedStates=await pg.query('SELECT (SELECT count(*)::int FROM siap_v2.attendance) AS attendance,(SELECT count(*)::int FROM siap_v2.library_loans) AS loans');
  const blocked=[['POST','/api/scan',{mode:'arrival',code:card.token}],['POST','/api/handler?__siap_route=scan',{mode:'arrival',code:card.token}],['POST','/api/students',{nis:'blocked',name:'Blocked',class:'X A'}],['DELETE','/api/students/'+a.id,{}],['PUT','/api/students/'+a.id,{name:'Blocked'}],['PUT','/api/attendance-correction',{}],['POST','/api/library/borrow',{member:card.token,book:book.token}],['POST','/api/library/return',{book:book.token}],['POST','/api/users',{}],['PUT','/api/settings',{}],['POST','/api/mfa/activate/start',{}]];

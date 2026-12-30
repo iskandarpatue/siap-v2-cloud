@@ -21,7 +21,7 @@ async function api(url,method='GET',body){
 function cell(row,value){const td=document.createElement('td');td.textContent=value??'—';row.append(td);return td;}
 function button(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>Promise.resolve().then(fn).catch(e=>{say('studentMsg',e.message)});return b;}
 function globalMsg(s){say('global',s);show('global',!!s);}
-let currentAccount=null;const roleLabel={admin:'Administrator',principal:'Kepala sekolah',teacher:'Wali kelas',attendance:'Petugas presensi',library:'Petugas perpustakaan'};
+let currentAccount=null;const roleLabel={admin:'Administrator',principal:'Kepala sekolah',teacher:'Wali kelas',attendance:'Petugas presensi',subject_teacher:'Guru mata pelajaran',piket:'Piket pembelajaran',library:'Petugas perpustakaan'};
 async function enter(){const me=await api('/api/me');currentAccount=me;clearActivation();show('login',false);show('app',true);show('demo',me.demo);say('demo',me.siteRole==='primary'?'SIAP V2 · Sistem utama · Uji penerimaan data fiktif.':'SIAP V2 RECOVERY · STANDBY (baca saja) · Snapshot cadangan, bukan data terkini. Jangan catat presensi di sini.');say('siteRole',me.siteRole==='primary'?'UTAMA':'RECOVERY · STANDBY');const resetDate=Date.parse(me.mfa_reset_at||'');const resetRecent=Number.isFinite(resetDate)&&Math.abs(Date.now()-resetDate)<7*86400000;show('mfaRecoveryNotice',resetRecent);say('mfaRecoveryNotice',resetRecent?'MFA akun ini diatur ulang pada '+new Date(resetDate).toLocaleString('id-ID',{timeZone:'Asia/Makassar'})+' WITA. Jika tidak meminta perubahan ini, segera hubungi pengelola.':'');say('currentUser',me.name+' · '+roleLabel[me.role]+(me.class_name?' · '+me.class_name:''));document.querySelectorAll('[data-tab],[data-jump]').forEach(b=>b.hidden=!me.tabs.includes(b.dataset.tab||b.dataset.jump));show('auditDetails',me.role==='admin');show('passwordNotice',me.must_change);$('reportDay').value=me.day;await goto(me.tabs[0]);}
 function setLoginPasswordVisibility(visible){
  $('password').type=visible?'text':'password';$('loginShowSecret').textContent=visible?'Sembunyikan':'Tampilkan';$('loginShowSecret').setAttribute('aria-pressed',String(visible));$('loginShowSecret').setAttribute('aria-label',visible?'Sembunyikan password':'Tampilkan password');
@@ -30,8 +30,8 @@ $('loginShowSecret').onclick=()=>setLoginPasswordVisibility($('password').type==
 document.addEventListener('visibilitychange',()=>{if(document.hidden)setLoginPasswordVisibility(false);});
 window.addEventListener('pagehide',()=>{$('password').value='';$('otp').value='';setLoginPasswordVisibility(false);});
 $('loginForm').onsubmit=async e=>{e.preventDefault();setLoginPasswordVisibility(false);$('loginButton').disabled=true;say('loginMsg','');try{await api('/api/login','POST',{user:$('user').value,password:$('password').value,otp:$('otp').value});await enter();}catch(e){say('loginMsg',e.message);}finally{$('password').value='';$('otp').value='';setLoginPasswordVisibility(false);$('loginButton').disabled=false;}};
-$('logout').onclick=async()=>{clearAccountSecrets();try{await stopCamera();libEpoch++;await libStop();clearLibMember();$('libLabelDialog').close();await api('/api/logout','POST',{});$('cardDialog').close();$('correctionDialog').close();show('app',false);show('login',true);location.reload();}catch(e){globalMsg(e.message);}};
-async function goto(t){if(!currentAccount?.tabs.includes(t))return;if(tab==='accounts'&&t!=='accounts')clearAccountSecrets();if(tab==='library'&&t!=='library'){libEpoch++;await libStop();clearLibMember();$('libLabelDialog').close();}if(tab==='scan'&&t!=='scan')await stopCamera();tab=t;for(const id of ['dashboard','students','scan','report','classes','settings','schedule','recap','library','accounts','backup','password'])show(id==='password'?'passwordPanel':id,id===t);document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.tab===t));globalMsg('');try{if(t==='dashboard')await dashboard();if(t==='students')await loadStudents();if(t==='classes')await loadClasses();if(t==='settings')await loadSettings();if(t==='report')await loadReport();if(t==='schedule')await loadRules();if(t==='recap')await initRecap();if(t==='library'){await libRefresh();await libNavigate('catalog');}if(t==='scan')$('scanCode').focus();if(t==='accounts'){await loadAccounts();await loadSecurityAudit();}if(t==='password')$('passwordForm').reset();if(t==='backup')await refreshBackupV1();}catch(e){globalMsg(e.message);}}
+$('logout').onclick=async()=>{clearAccountSecrets();try{await kbmClose();await stopCamera();libEpoch++;await libStop();clearLibMember();$('libLabelDialog').close();await api('/api/logout','POST',{});$('cardDialog').close();$('correctionDialog').close();show('app',false);show('login',true);location.reload();}catch(e){globalMsg(e.message);}};
+async function goto(t){if(!currentAccount?.tabs.includes(t))return;if(tab==='accounts'&&t!=='accounts')clearAccountSecrets();if(tab==='library'&&t!=='library'){libEpoch++;await libStop();clearLibMember();$('libLabelDialog').close();}if(tab==='scan'&&t!=='scan')await stopCamera();if(tab==='kbm'&&t!=='kbm')await kbmClose();tab=t;for(const id of ['dashboard','students','scan','report','classes','settings','schedule','recap','library','accounts','backup','password','kbm'])show(id==='password'?'passwordPanel':id,id===t);document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.tab===t));globalMsg('');try{if(t==='dashboard')await dashboard();if(t==='students')await loadStudents();if(t==='classes')await loadClasses();if(t==='settings')await loadSettings();if(t==='report')await loadReport();if(t==='schedule')await loadRules();if(t==='recap')await initRecap();if(t==='library'){await libRefresh();await libNavigate('catalog');}if(t==='scan')$('scanCode').focus();if(t==='accounts'){await loadAccounts();await loadSecurityAudit();}if(t==='password')$('passwordForm').reset();if(t==='backup')await refreshBackupV1();if(t==='kbm')await kbmEnter();}catch(e){globalMsg(e.message);}}
 document.querySelectorAll('[data-tab],[data-jump]').forEach(b=>b.onclick=()=>goto(b.dataset.tab||b.dataset.jump));
 async function dashboard(){const {day,rows}=await api('/api/report');say('dashDay',day+' · WITA');const active=rows.filter(r=>r.active);const metrics=[['Murid aktif',active.length],['Sudah datang',active.filter(r=>r.arrival).length],['Sudah pulang',active.filter(r=>r.departure).length],['Tepat waktu',active.filter(r=>r.arrival_status==='Tepat waktu').length],['Terlambat',active.filter(r=>r.arrival_status==='Terlambat').length],['Pulang awal',active.filter(r=>r.departure_status==='Pulang awal').length],...['Izin','Sakit','Alpa','Belum tercatat'].map(x=>[x,active.filter(r=>r.arrival_status===x).length])];$('metrics').replaceChildren();for(const [l,v] of metrics){const d=document.createElement('div');d.className='metric';const s=document.createElement('span');s.textContent=l;const n=document.createElement('b');n.textContent=v;d.append(s,n);$('metrics').append(d);}}
 async function loadStudents(){say('studentDeleteMsg','');classes=await api('/api/classes');students=await api('/api/students');selected.clear();options();renderStudents();}
@@ -267,6 +267,112 @@ $('activationFinish').onsubmit=async e=>{
 };
 window.addEventListener('pagehide',clearActivation);
 window.addEventListener('pagehide',clearAccountSecrets);
+// E-jurnal KBM: do not call geolocation except after explicit user action.
+let kbmData=null,kbmTarget=null,kbmCamera=null,kbmStarting=null,kbmStopping=null,kbmEpoch=0,kbmReviewTarget=null,kbmReq=0;
+const kbmIsTeacher=()=>['teacher','subject_teacher'].includes(currentAccount?.role);
+const kbmMayReview=()=>['admin','piket','attendance'].includes(currentAccount?.role)&&currentAccount?.siteRole==='primary';
+const kbmPhaseLabel={in:'Check-in',mid:'Verifikasi tengah',out:'Check-out'};
+const kbmLocLabel={within:'Dalam area',outside:'Di luar area',uncertain:'Akurasi/area belum pasti',unavailable:'Lokasi tidak tersedia'};
+const kbmReviewLabel={confirmed:'Dikonfirmasi piket',excused:'Izin / penugasan lain',followup:'Perlu tindak lanjut'};
+const kbmTime=s=>new Date(s).toLocaleString('id-ID',{timeZone:'Asia/Makassar',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+function kbmPosition(){return new Promise((resolve,reject)=>{if(!navigator.geolocation)return reject(Error('Lokasi tidak tersedia di perangkat ini.'));
+ navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy}),()=>reject(Error('Lokasi ditolak, tidak tersedia, atau waktu permintaan habis.')), {enableHighAccuracy:true,maximumAge:0,timeout:15000});
+});}
+function kbmAction(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){say('kbmMsg',e.message);}finally{b.disabled=false;}};return b;}
+function kbmEl(tag,t,cl){const el=document.createElement(tag);el.textContent=t;if(cl)el.className=cl;return el;}
+async function kbmLoadConfig(){
+ const r=await api('/api/kbm/config');if(tab!=='kbm')return;
+ if(r.config){for(const [id,k] of [['kbmLat','latitude'],['kbmLon','longitude'],['kbmRadius','radius'],['kbmAccuracy','accuracy']])$(id).value=r.config[k];}
+ for(const [id,list,lk,vk] of [['kbmTeacher',r.teachers,'display_name','id'],['kbmClass',r.classes,'name','name'],['kbmRoom',r.rooms.filter(x=>x.active),'name','id']]){
+  const e=$(id),prev=e.value;e.replaceChildren(new Option('Pilih…',''),...list.map(o=>new Option(o[lk],o[vk])));if([...e.options].some(o=>o.value===prev))e.value=prev;
+ }
+ $('kbmRoomRows').replaceChildren();
+ for(const r0 of r.rooms){const tr=document.createElement('tr');cell(tr,r0.name);const a=cell(tr,'');a.append(kbmAction('QR / cetak',async()=>{const r=await api('/api/kbm/rooms/'+r0.id+'/qr');say('kbmQrName',r.name);say('kbmQrCode',r.code);$('kbmQrImg').src=r.qr;$('kbmQrDialog').showModal();}),kbmAction('Ganti QR',async()=>{if(confirm('QR lama tidak berlaku. Cetak label baru?')){await api('/api/kbm/rooms/'+r0.id+'/qr','POST',{});say('kbmMsg','QR ruang diganti. Cetak label baru.');}}));$('kbmRoomRows').append(tr);}
+}
+async function kbmEnter(){
+ show('kbmAdmin',currentAccount.role==='admin'&&currentAccount.siteRole==='primary');
+ $('kbmDay').value=currentAccount.day;$('kbmTo').value='';$('kbmStartDay').value=currentAccount.day;$('kbmStartDay').min=currentAccount.day;
+ if(!$('kbmAdmin').hidden)await kbmLoadConfig();
+ await kbmLoad();
+}
+async function kbmLoad(){
+ const req=++kbmReq,day=$('kbmDay').value;
+ const r=await api('/api/kbm/sessions?'+new URLSearchParams({day,to:$('kbmTo').value||day}));if(req!==kbmReq||tab!=='kbm')return;
+ kbmData=r;say('kbmMsg',r.configured?'Jadwal '+r.day+(r.to&&r.to!==r.day?' s.d. '+r.to:'')+' · waktu WITA':'Area sekolah belum diatur; minta administrator mengaturnya.');
+ const stats=[['Jadwal',r.rows.filter(s=>!s.cancelled).length],['Check-in tercatat',r.rows.filter(s=>s.events.some(e=>e.phase==='in')).length],['Verifikasi lengkap',r.rows.filter(s=>s.status.startsWith('Lengkap')).length],['Perlu diperiksa',r.rows.filter(s=>['Perlu verifikasi','Belum check-in'].includes(s.status)).length]];
+ $('kbmMetrics').replaceChildren(...stats.map(([l,v])=>{const el=document.createElement('div');el.className='metric';el.append(kbmEl('span',l),kbmEl('b',v));return el;}));
+ $('kbmRows').replaceChildren();
+ for(const s of r.rows){
+  const art=kbmEl('article','','kbm-entry');const header=kbmEl('div','','kbm-entry-header');
+  const title=kbmEl('div','');title.append(kbmEl('h3',s.subject+' · '+s.class_name),kbmEl('p',s.day+' · '+s.teacher_name+' · '+s.room_name+' · Jam '+s.period+' · '+s.starts+'–'+s.ends+' WITA','muted'));
+  header.append(title,kbmEl('strong',s.status,'kbm-status '+(s.status.startsWith('Lengkap')?'kbm-ok':s.status==='Perlu verifikasi'||s.status==='Belum check-in'?'kbm-warn':'')));art.append(header);
+  const steps=kbmEl('div','','kbm-steps');
+  for(const phase of ['in','mid','out']){
+   const e=s.events.find(x=>x.phase===phase),box=kbmEl('div','','kbm-step');box.append(kbmEl('strong',kbmPhaseLabel[phase]));
+   if(e){box.append(kbmEl('span',kbmTime(e.recorded_at)),kbmEl('span',(e.qr_ok?'QR sesuai':'QR tidak terverifikasi')+' · '+kbmLocLabel[e.location_result]+(e.early?' · Pulang lebih awal':''),'muted'));if(phase==='in'&&Date.parse(e.recorded_at)>Date.parse(s.day+'T'+s.starts+':00+08:00')+600000)box.append(kbmEl('span','Check-in lewat toleransi 10 menit','muted'));if(e.note)box.append(kbmEl('p',e.note));}
+   else box.append(kbmEl('span','Belum tercatat','muted'));
+   steps.append(box);
+  }art.append(steps);
+  for(const v of s.reviews){art.append(kbmEl('p',kbmReviewLabel[v.outcome]+' · '+v.reviewer_name+' · '+kbmTime(v.reviewed_at)+' — '+v.note,'kbm-review'));}
+  const actions=kbmEl('div','','actions kbm-row-actions');
+  for(const phase of s.actions)actions.append(kbmAction(kbmPhaseLabel[phase],()=>kbmOpenEvent(s,phase)));
+  if(kbmMayReview()&&!s.cancelled&&Date.parse(r.now)>=Date.parse(s.day+'T'+s.starts+':00+08:00'))actions.append(kbmAction('Pemeriksaan piket',()=>kbmOpenReview(s)));
+  if(currentAccount.role==='admin'&&currentAccount.siteRole==='primary'&&!s.cancelled&&!s.events.length&&Date.parse(r.now)<Date.parse(s.day+'T'+s.ends+':00+08:00'))actions.append(kbmAction('Batalkan jadwal',async()=>{if(confirm('Batalkan jadwal ini? Riwayat jadwal tetap tercatat.')){await api('/api/kbm/sessions/'+s.id+'/cancel','POST',{});await kbmLoad();}}));
+  art.append(actions);$('kbmRows').append(art);
+ }
+ if(!r.rows.length)$('kbmRows').append(kbmEl('p','Tidak ada jadwal pada tanggal ini.','muted'));
+}
+async function kbmForm(e,operation,msg='kbmMsg'){e.preventDefault();const btn=e.currentTarget.querySelector('button[type=submit],button:not([type])');if(btn)btn.disabled=true;try{await operation();}catch(e){say(msg,e.message);}finally{if(btn)btn.disabled=false;}}
+$('kbmConfig').onsubmit=e=>kbmForm(e,async()=>{await api('/api/kbm/config','PUT',{latitude:Number($('kbmLat').value),longitude:Number($('kbmLon').value),radius:Number($('kbmRadius').value),accuracy:Number($('kbmAccuracy').value)});await kbmLoad();say('kbmMsg','Area sekolah disimpan.');});
+$('kbmCenter').onclick=async()=>{if(!confirm('Ambil koordinat perangkat saat ini sebagai titik pusat sekolah? Gunakan hanya ketika berada di sekolah.'))return;try{const p=await kbmPosition();$('kbmLat').value=p.lat;$('kbmLon').value=p.lon;say('kbmMsg','Titik diisi. Perkiraan akurasi '+Math.round(p.accuracy)+' m. Periksa dan simpan area.');}catch(e){say('kbmMsg',e.message);}};
+$('kbmRoomForm').onsubmit=e=>kbmForm(e,async()=>{await api('/api/kbm/rooms','POST',{name:$('kbmRoomName').value});$('kbmRoomName').value='';await kbmLoadConfig();say('kbmMsg','Ruang ditambahkan.');});
+$('kbmSchedule').onsubmit=e=>kbmForm(e,async()=>{const b={teacher_id:+$('kbmTeacher').value,class_name:$('kbmClass').value,room_id:$('kbmRoom').value,subject:$('kbmSubject').value,period:$('kbmPeriod').value,day:$('kbmStartDay').value,starts:$('kbmStart').value,ends:$('kbmEnd').value,repeat:+$('kbmRepeat').value};const r=await api('/api/kbm/sessions','POST',b);$('kbmDay').value=b.day;$('kbmTo').value='';await kbmLoad();say('kbmMsg',r.created+' jadwal ditambahkan.');});
+$('kbmRefresh').onclick=()=>kbmLoad().catch(e=>say('kbmMsg',e.message));$('kbmDay').onchange=()=>{if($('kbmTo').value&&$('kbmTo').value<$('kbmDay').value)$('kbmTo').value='';$('kbmRefresh').onclick();};$('kbmTo').onchange=$('kbmRefresh').onclick;
+function kbmOpenEvent(s,phase){
+ kbmTarget={id:s.id,phase};kbmEpoch++;$('kbmEventForm').reset();say('kbmEventTitle',kbmPhaseLabel[phase]);say('kbmEventIdentity',s.subject+' · '+s.class_name+' · '+s.room_name);$('kbmNote').required=phase==='in';$('kbmNote').placeholder=phase==='in'?'Tujuan pembelajaran (wajib)':'Catatan pembelajaran (opsional)';say('kbmEventMsg','');$('kbmEventDialog').showModal();
+}
+async function kbmStopCamera(){
+ if(kbmStopping)return kbmStopping;
+ const camera=kbmCamera,starting=kbmStarting;kbmCamera=null;
+ kbmStopping=(async()=>{if(starting)await starting.catch(()=>{});
+ if(camera){try{await camera.stop();}catch{}try{camera.clear();}catch{}}
+ show('kbmCamera',false);})();
+ try{await kbmStopping;}finally{kbmStopping=null;}
+}
+$('kbmScan').onclick=async()=>{
+ if(kbmCamera||kbmStopping||kbmStarting||!kbmTarget)return;
+ const epoch=kbmEpoch;
+ try{show('kbmCamera',true);const c=new Html5Qrcode('kbmCamera');kbmCamera=c;
+  kbmStarting=c.start({facingMode:'environment'},{fps:8,qrbox:220},value=>{if(kbmEpoch!==epoch||!kbmTarget)return;if(!value.startsWith('SIAPKBM-')){say('kbmEventMsg','Bukan QR ruang SIAP.');return;}$('kbmCode').value=value;void kbmStopCamera();});
+  await kbmStarting;if(kbmEpoch!==epoch)await kbmStopCamera();
+ }catch(e){say('kbmEventMsg','Kamera tidak tersedia. Ketik kode pada label ruang.');await kbmStopCamera();}finally{kbmStarting=null;}
+};
+$('kbmEventForm').onsubmit=async e=>{
+ e.preventDefault();if(!kbmTarget||$('kbmSend').disabled)return;
+ const target={...kbmTarget},epoch=kbmEpoch,requestReview=$('kbmReviewFallback').checked,body={phase:target.phase,note:$('kbmNote').value,code:$('kbmCode').value.trim(),confirmed:$('kbmConfirm').checked,requestReview,location:null};
+ $('kbmSend').disabled=true;say('kbmEventMsg','Memeriksa lokasi…');
+ try{await kbmStopCamera();try{body.location=await kbmPosition();}catch(e){if(!requestReview)throw e;}
+ if(epoch!==kbmEpoch||!$('kbmEventDialog').open||tab!=='kbm')return;
+ const r=await api('/api/kbm/sessions/'+target.id+'/event','POST',body);if(epoch!==kbmEpoch)return;$('kbmEventDialog').close();await kbmLoad();say('kbmMsg',r.needsReview?'Catatan disimpan; piket perlu memeriksa.':'Catatan verifikasi disimpan.');
+ }catch(e){if(epoch===kbmEpoch)say('kbmEventMsg',e.message);}finally{body.location=null;$('kbmSend').disabled=false;}
+};
+$('kbmEventClose').onclick=()=>$('kbmEventDialog').close();
+$('kbmEventDialog').onclose=()=>{kbmEpoch++;kbmTarget=null;$('kbmEventForm').reset();void kbmStopCamera();};
+function kbmOpenReview(s){kbmReviewTarget=s.id;$('kbmReviewForm').reset();say('kbmReviewIdentity',s.teacher_name+' · '+s.subject+' · '+s.class_name+' · '+s.day);say('kbmReviewMsg','');$('kbmReviewDialog').showModal();}
+$('kbmReviewForm').onsubmit=e=>kbmForm(e,async()=>{if(!kbmReviewTarget)return;await api('/api/kbm/sessions/'+kbmReviewTarget+'/review','POST',{outcome:$('kbmOutcome').value,note:$('kbmReviewNote').value});$('kbmReviewDialog').close();await kbmLoad();say('kbmMsg','Hasil pemeriksaan disimpan.');},'kbmReviewMsg');
+$('kbmReviewClose').onclick=()=>$('kbmReviewDialog').close();$('kbmReviewDialog').onclose=()=>{kbmReviewTarget=null;$('kbmReviewForm').reset();};
+$('kbmQrClose').onclick=()=>$('kbmQrDialog').close();$('kbmQrDialog').onclose=()=>{$('kbmQrImg').removeAttribute('src');say('kbmQrCode','');};
+async function kbmClose(){kbmReq++;kbmEpoch++;for(const id of ['kbmEventDialog','kbmReviewDialog','kbmQrDialog'])if($(id).open)$(id).close();await kbmStopCamera();kbmData=null;}
+$('kbmQrPrint').onclick=()=>{document.body.classList.add('print-kbm-qr');window.print();document.body.classList.remove('print-kbm-qr');};
+$('kbmPrint').onclick=()=>{document.body.classList.add('print-kbm');window.print();document.body.classList.remove('print-kbm');};
+$('kbmCsv').onclick=()=>{
+ if(!kbmData)return;const esc=x=>{let s=String(x??'');if(/^[\s]*[=+\-@]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';};
+ const rows=[['Tanggal','Guru','Rombel','Ruang','Mapel','Jam ke','Mulai','Selesai','Status verifikasi','Check-in WITA','Tengah WITA','Check-out WITA','Tujuan pembelajaran','Catatan akhir','Rincian verifikasi','Pemeriksaan piket']];
+ for(const s of kbmData.rows){const e=p=>s.events.find(v=>v.phase===p),time=p=>e(p)?kbmTime(e(p).recorded_at):'';rows.push([s.day,s.teacher_name,s.class_name,s.room_name,s.subject,s.period,s.starts,s.ends,s.status,time('in'),time('mid'),time('out'),e('in')?.note,e('out')?.note,s.events.map(v=>kbmPhaseLabel[v.phase]+': '+kbmLocLabel[v.location_result]+'; QR '+(v.qr_ok?'sesuai':'belum')+(v.early?'; awal':'' )).join(' | '),s.reviews.map(v=>kbmReviewLabel[v.outcome]+' - '+v.reviewer_name+' - '+v.note).join(' | ')]);}
+ const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(esc).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='SIAP-KBM-'+kbmData.day+(kbmData.to&&kbmData.to!==kbmData.day?'_'+kbmData.to:'')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+window.addEventListener('pagehide',()=>{kbmEpoch++;void kbmStopCamera();});
+
 enter().catch(()=>{});
 
 async function refreshBackupV1(){const b=await api('/api/backup-status');say('backupV1Status','Perkiraan ukuran total database PostgreSQL: '+(b.databaseBytes/1000000).toFixed(2)+' MB (termasuk overhead).');}

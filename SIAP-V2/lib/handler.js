@@ -3,7 +3,7 @@ const {Db,startTx,runtimePool}=require('./db');
 const {route}=require('./routes');
 const {validateRequest}=require('./security');
 const MAX_BODY=2097152;
-const common={'Cache-Control':'no-store','Strict-Transport-Security':'max-age=31536000','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(self), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"};
+const common={'Cache-Control':'no-store','Strict-Transport-Security':'max-age=31536000','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(self), microphone=(), geolocation=(self)','Content-Security-Policy':"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"};
 function send(res,status,message){res.writeHead(status,{...common,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({message}));}
 async function parseBody(req){
  if(['GET','HEAD'].includes(req.method))return {};
@@ -31,13 +31,17 @@ function routeUrl(raw){
  if(u.pathname==='/api/handler'){const path=u.searchParams.get('__siap_route');if(!path||!(/^[a-zA-Z0-9_\/-]+$/.test(path)))return null;u.pathname='/api/'+path.replace(/^\/+/, '');}
  u.searchParams.delete('__siap_route');return u.pathname+u.search;
 }
-function makeHandler({getClient,getOrigin,getKey,getSiteRole=()=>undefined}){
+function makeHandler({getClient,getOrigin,getKey,getExtraOrigin=()=>undefined,getSiteRole=()=>undefined}){
  return async(req,res)=>{
   let client,tx=false;
   try{
-   const origin=new URL(getOrigin());
-   if(origin.protocol!=='https:'||origin.pathname!=='/'||origin.search||origin.hash||origin.username||origin.password)return send(res,503,'Konfigurasi origin belum valid.');
-   if(!validateRequest(req.headers,req.method,new Map([[origin.host,origin.origin]])))return send(res,403,'Asal permintaan tidak sesuai.');
+   const origins=new Map();
+   for(const raw of [getOrigin(),getExtraOrigin()].filter(Boolean)){
+    const origin=new URL(raw);
+    if(origin.protocol!=='https:'||origin.pathname!=='/'||origin.search||origin.hash||origin.username||origin.password)return send(res,503,'Konfigurasi origin belum valid.');
+    origins.set(origin.host,origin.origin);
+   }
+   if(!getOrigin()||!validateRequest(req.headers,req.method,origins))return send(res,403,'Asal permintaan tidak sesuai.');
    const target=routeUrl(req.url);
    if(!target||!target.startsWith('/api/'))return send(res,404,'Tidak ditemukan.');
    if(!['GET','POST','PUT','DELETE'].includes(req.method))return send(res,405,'Metode tidak didukung.');
@@ -55,5 +59,5 @@ function makeHandler({getClient,getOrigin,getKey,getSiteRole=()=>undefined}){
   finally{if(client)client.release?.();}
  };
 }
-const handler=makeHandler({getClient:()=>runtimePool().connect(),getOrigin:()=>process.env.SIAP_ORIGIN,getKey:()=>Buffer.from(process.env.SIAP_MFA_KEY||'','base64'),getSiteRole:()=>process.env.SIAP_SITE_ROLE});
+const handler=makeHandler({getClient:()=>runtimePool().connect(),getOrigin:()=>process.env.SIAP_ORIGIN,getExtraOrigin:()=>process.env.SIAP_EXTRA_ORIGIN,getKey:()=>Buffer.from(process.env.SIAP_MFA_KEY||'','base64'),getSiteRole:()=>process.env.SIAP_SITE_ROLE});
 module.exports={makeHandler,handler,common};
