@@ -3,6 +3,9 @@ const crypto=require('node:crypto'),QRCode=require('qrcode');
 const teacher=a=>['teacher','subject_teacher'].includes(a.role);
 const monitor=a=>['admin','piket','principal','attendance'].includes(a.role);
 const review=a=>['admin','piket','attendance'].includes(a.role);
+const roomIssuer=a=>['admin','piket'].includes(a.role);
+const roomDigest=v=>crypto.createHash('sha256').update(v).digest('hex');
+const ROOM_CHECK_LIMIT=3;
 const uuid=()=>crypto.randomUUID();
 const code=()=> 'SIAPKBM-'+crypto.randomBytes(18).toString('hex');
 const dayOf=n=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Makassar',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(n));
@@ -23,6 +26,12 @@ function locationResult(c,l){
  return d+l.accuracy<=c.radius?'within':d-l.accuracy>c.radius?'outside':'uncertain';
 }
 function timing(s){const start=at(s.day,s.starts),end=at(s.day,s.ends),len=end-start;return {start,end,midStart:start+len*.35,midEnd:start+len*.80};}
+function roomCheckActive(s,events,now){
+ const t=timing(s);return !s.cancelled&&now>=t.start&&now<t.end&&!events.some(e=>e.phase==='out');
+}
+function roomCheckState(c,now){
+ return c.verified_at?(c.location_result==='within'?'verified':'review'):now<Date.parse(c.expires_at)?'pending':'expired';
+}
 function status(s,events,now){
  if(s.cancelled)return 'Dibatalkan';
  const t=timing(s),i=events.find(x=>x.phase==='in'),mid=events.find(x=>x.phase==='mid'),o=events.find(x=>x.phase==='out');
@@ -76,7 +85,8 @@ async function kbm({db,actor,p,m,u,b,respond,siteRole,now=Date.now()}){
    const changed=await run(`UPDATE kbm_sessions s SET room_name=? WHERE room_id=? AND NOT cancelled
     AND (day>? OR (day=? AND ends>?))
     AND NOT EXISTS (SELECT 1 FROM kbm_events e WHERE e.session_id=s.id)
-    AND NOT EXISTS (SELECT 1 FROM kbm_reviews v WHERE v.session_id=s.id)`,name,id,dayOf(now),dayOf(now),clockOf(now));
+    AND NOT EXISTS (SELECT 1 FROM kbm_reviews v WHERE v.session_id=s.id)
+    AND NOT EXISTS (SELECT 1 FROM kbm_room_checks c WHERE c.session_id=s.id)`,name,id,dayOf(now),dayOf(now),clockOf(now));
    await audit('Edit ruang KBM',r.name+' → '+name);return json(200,{ok:true,updatedSchedules:changed.changes});
   }
   // Historical sessions retain their FK. An unused room can be deleted, otherwise archive
@@ -129,16 +139,52 @@ async function kbm({db,actor,p,m,u,b,respond,siteRole,now=Date.now()}){
   const index=(items)=>{const map=new Map();for(const r of items){const list=map.get(r.session_id)||[];list.push(r);map.set(r.session_id,list);}return map;};
   const es=index(await all('SELECT e.* FROM kbm_events e JOIN kbm_sessions s ON s.id=e.session_id'+where+' ORDER BY e.recorded_at',...params));
   const rs=index(await all('SELECT r.session_id,r.reviewer_name,r.reviewed_at,r.outcome,r.note FROM kbm_reviews r JOIN kbm_sessions s ON s.id=r.session_id'+where+' ORDER BY r.reviewed_at DESC,r.id DESC',...params));
+  const checks=index(await all('SELECT c.id,c.session_id,c.issuer_name,c.issued_at,c.expires_at,c.verified_at,c.location_result FROM kbm_room_checks c JOIN kbm_sessions s ON s.id=c.session_id'+where+' ORDER BY c.issued_at,c.id',...params));
   const out=[];for(const s of rows){const e=es.get(s.id)||[],rv=rs.get(s.id)||[];
-   out.push({...s,events:e,reviews:rv,status:status(s,e,now),actions:teacher(a)&&siteRole==='primary'?['in','mid','out'].filter(ph=>phaseAllowed(s,e,ph,now)):[]});}
+   const active=roomCheckActive(s,e,now),cs=(checks.get(s.id)||[]).map(c=>({...c,state:roomCheckState(c,now)}));
+   const pending=cs.find(c=>c.state==='pending');
+   const t=timing(s);
+   out.push({...s,events:e,reviews:rv,roomChecks:cs,canRequestRoomCheck:siteRole==='primary'&&roomIssuer(a)&&active&&!pending&&cs.length<ROOM_CHECK_LIMIT,
+    canConfirmRoomCheck:teacher(a)&&siteRole==='primary'&&active&&pending?pending.id:null,
+    windows:{checkInFrom:new Date(t.start-10*MIN).toISOString(),checkInUntil:new Date(t.midStart).toISOString(),midFrom:new Date(t.midStart).toISOString(),midUntil:new Date(t.midEnd).toISOString(),checkOutFrom:new Date(t.end-5*MIN).toISOString(),checkOutUntil:new Date(t.end+30*MIN).toISOString()},
+    status:status(s,e,now),actions:teacher(a)&&siteRole==='primary'?['in','mid','out'].filter(ph=>phaseAllowed(s,e,ph,now)):[]});}
   return json(200,{day,to,now:new Date(now).toISOString(),configured:!!await one('SELECT id FROM kbm_config WHERE id=1'),rows:out});
+ }
+ // Temporary room confirmation: only an authorized in-person supervisor can issue.
+ // No background GPS, raw position history, or location lookup endpoint.
+ const rq=p.match(/^\/api\/kbm\/sessions\/([a-f0-9-]{36})\/room-check$/);
+ if(rq&&m==='POST'&&roomIssuer(a)){
+  const s=await one('SELECT * FROM kbm_sessions WHERE id=?',rq[1]);
+  if(!s)return err(404,'Jadwal tidak ditemukan.');
+  if(b.inRoom!==true)return err(400,'Piket harus mengonfirmasi berada langsung di ruang yang dijadwalkan.');
+  if(!roomCheckActive(s,await events(s.id),now))return err(409,'Pemeriksaan ruang hanya saat pelajaran berlangsung, sebelum check-out.');
+  const old=await all('SELECT id,expires_at,verified_at,location_result FROM kbm_room_checks WHERE session_id=?',s.id);
+  if(old.length>=ROOM_CHECK_LIMIT)return err(409,'Batas tiga pemeriksaan tambahan per sesi tercapai. Gunakan catatan pemeriksaan manual jika diperlukan.');
+  if(old.some(c=>roomCheckState(c,now)==='pending'))return err(409,'Masih ada kode aktif. Tunggu konfirmasi atau kedaluwarsa.');
+  const id=uuid(),token='SIAPKBM-CHECK-'+crypto.randomBytes(20).toString('hex'),issued=new Date(now).toISOString(),expires=new Date(Math.min(timing(s).end,now+3*MIN)).toISOString();
+  await run('INSERT INTO kbm_room_checks(id,session_id,issuer_id,issuer_name,issued_at,expires_at,token_hash) VALUES(?,?,?,?,?,?,?)',id,s.id,a.id,a.display_name,issued,expires,roomDigest(token));
+  await audit('Terbitkan pemeriksaan ruang KBM',s.id);
+  return json(201,{id,code:token,qr:await QRCode.toDataURL(token,{margin:2,width:320}),expires_at:expires,remainingMs:Date.parse(expires)-now});
+ }
+ const cf=p.match(/^\/api\/kbm\/sessions\/([a-f0-9-]{36})\/room-check\/([a-f0-9-]{36})$/);
+ if(cf&&m==='POST'&&teacher(a)){
+  const s=await one('SELECT * FROM kbm_sessions WHERE id=? AND teacher_id=?',cf[1],a.id);
+  if(!s)return err(404,'Jadwal tidak ditemukan.');
+  if(!roomCheckActive(s,await events(s.id),now))return err(409,'Sesi tidak sedang berlangsung.');
+  const c=await one('SELECT * FROM kbm_room_checks WHERE id=? AND session_id=?',cf[2],s.id);
+  if(!c||roomCheckState(c,now)!=='pending')return err(409,'Kode tidak aktif, sudah digunakan, atau kedaluwarsa.');
+  if(b.confirmed!==true||typeof b.code!=='string'||!/^SIAPKBM-CHECK-[a-f0-9]{40}$/.test(b.code)||!(/^[a-f0-9]{64}$/.test(c.token_hash))||!crypto.timingSafeEqual(Buffer.from(c.token_hash,'hex'),Buffer.from(roomDigest(b.code),'hex')))return err(400,'Gunakan kode sementara dari piket di ruang yang dijadwalkan dan konfirmasi pemeriksaan.');
+  const loc=locationResult(await one('SELECT * FROM kbm_config WHERE id=1'),b.location);
+  if(loc!=='within'&&b.requestReview!==true)return err(409,'Area belum terverifikasi. Coba kembali atau ajukan pemeriksaan piket.');
+  await run('UPDATE kbm_room_checks SET verified_at=?,location_result=? WHERE id=?',new Date(now).toISOString(),loc,c.id);
+  return json(201,{ok:true,needsReview:loc!=='within'});
  }
  const sm=p.match(/^\/api\/kbm\/sessions\/([a-f0-9-]{36})\/(event|review|cancel)$/);
  if(sm&&m==='POST'){
   const s=await one('SELECT * FROM kbm_sessions WHERE id=?',sm[1]);if(!s||!scope(a,s))return err(404,'Jadwal tidak ditemukan.');
   const e=await events(s.id);
   if(sm[2]==='cancel'&&admin){
-   if(e.length||s.cancelled||now>=timing(s).end)return err(409,'Jadwal sudah memiliki catatan, lewat, atau dibatalkan.');
+   if(e.length||s.cancelled||now>=timing(s).end||await one('SELECT id FROM kbm_room_checks WHERE session_id=? LIMIT 1',s.id))return err(409,'Jadwal sudah memiliki catatan, lewat, atau dibatalkan.');
    await run('UPDATE kbm_sessions SET cancelled=TRUE WHERE id=?',s.id);await audit('Batalkan jadwal KBM',s.id);return json(200,{ok:true});
   }
   if(sm[2]==='review'&&review(a)){

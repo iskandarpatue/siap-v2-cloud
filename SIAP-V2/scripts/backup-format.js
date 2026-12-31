@@ -2,7 +2,8 @@
 const crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib'),mfa=require('../lib/mfa');
 const MAGIC=Buffer.from('SIAPV2B1');
 const LEGACY_TABLES=['classes','settings','students','users','mfa_accounts','attendance_rules','attendance','attendance_absence','attendance_audit','library_books','library_loans','account_audit','security_audit','rate_events'];
-const KBM_TABLES=['kbm_config','kbm_rooms','kbm_sessions','kbm_events','kbm_reviews'];
+const KBM1_TABLES=['kbm_config','kbm_rooms','kbm_sessions','kbm_events','kbm_reviews'];
+const KBM_TABLES=[...KBM1_TABLES,'kbm_room_checks'];
 const TABLES=[...LEGACY_TABLES,...KBM_TABLES];
 const IDS=new Set(['students','users','attendance_audit','library_books','library_loans','account_audit','security_audit','rate_events']);
 const MAX_RAW=250_000_000;
@@ -20,11 +21,11 @@ function seal(payload,pass){
 function open(blob,pass){
  if(blob.length<52||!blob.subarray(0,8).equals(MAGIC))throw Error('Format backup tidak sah.');
  const header=blob.subarray(0,36),salt=blob.subarray(8,24),iv=blob.subarray(24,36),key=passKey(pass,salt);
- try{const d=crypto.createDecipheriv('aes-256-gcm',key,iv);d.setAAD(header);d.setAuthTag(blob.subarray(-16));const raw=zlib.gunzipSync(Buffer.concat([d.update(blob.subarray(36,-16)),d.final()]),{maxOutputLength:MAX_RAW});const p=JSON.parse(raw.toString('utf8'));if(p?.format==='SIAP-V2-RC1'&&Object.keys(p.tables||{}).sort().join()===[...LEGACY_TABLES].sort().join()){for(const table of KBM_TABLES)p.tables[table]=[];p.format='SIAP-V2-KBM1';}return p;}
+ try{const d=crypto.createDecipheriv('aes-256-gcm',key,iv);d.setAAD(header);d.setAuthTag(blob.subarray(-16));const raw=zlib.gunzipSync(Buffer.concat([d.update(blob.subarray(36,-16)),d.final()]),{maxOutputLength:MAX_RAW});const p=JSON.parse(raw.toString('utf8'));if(p?.format==='SIAP-V2-RC1'&&Object.keys(p.tables||{}).sort().join()===[...LEGACY_TABLES].sort().join()){for(const table of KBM_TABLES)p.tables[table]=[];p.format='SIAP-V2-KBM2';}else if(p?.format==='SIAP-V2-KBM1'&&Object.keys(p.tables||{}).sort().join()===[...LEGACY_TABLES,...KBM1_TABLES].sort().join()){p.tables.kbm_room_checks=[];p.format='SIAP-V2-KBM2';}return p;}
  finally{key.fill(0);}
 }
 function checkPayload(p){
- if(p?.format!=='SIAP-V2-KBM1'||Buffer.from(p.mfaKey||'','base64').length!==32||Object.keys(p.tables||{}).sort().join()!==[...TABLES].sort().join())throw Error('Backup tidak sesuai versi.');
+ if(p?.format!=='SIAP-V2-KBM2'||Buffer.from(p.mfaKey||'','base64').length!==32||Object.keys(p.tables||{}).sort().join()!==[...TABLES].sort().join())throw Error('Backup tidak sesuai versi.');
  for(const table of TABLES)if(!Array.isArray(p.tables[table]))throw Error('Tabel backup tidak valid.');
  const admins=p.tables.users.filter(u=>u.id===0&&u.role==='admin'&&u.active===1);
  if(admins.length!==1||!p.tables.mfa_accounts.some(r=>r.user_id===0))throw Error('Backup tidak memiliki akun utama lengkap.');
@@ -37,7 +38,7 @@ async function snapshot(client,key){
   await client.query('SET LOCAL search_path = siap_v2, pg_catalog');
   const tables={};
   for(const table of TABLES)tables[table]=(await client.query('SELECT * FROM '+table)).rows;
-  const p={format:'SIAP-V2-KBM1',created:new Date().toISOString(),mfaKey:key.toString('base64'),tables};
+  const p={format:'SIAP-V2-KBM2',created:new Date().toISOString(),mfaKey:key.toString('base64'),tables};
   checkPayload(p);await client.query('COMMIT');return p;
  }catch(e){await client.query('ROLLBACK');throw e;}
 }

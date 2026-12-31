@@ -301,7 +301,7 @@ async function route(req, res, db, mfaKey, siteRole = 'standby') {
   };
   try {
     if (!p.startsWith('/api/')) return err(res, 404, 'Tidak ditemukan');
-    if (p === '/api/health' && m === 'GET') return json(res, 200, {ok:true, version:'2.0.0-rc.1', database:'ready', mode:'acceptance', kbmVersion:'2.1.1-rc.1', siteRole});
+    if (p === '/api/health' && m === 'GET') { await db.prepare('SELECT 1 FROM kbm_room_checks LIMIT 1').get(); return json(res, 200, {ok:true, version:'2.0.0-rc.1', database:'ready', mode:'acceptance', kbmVersion:'2.1.2-rc.1', siteRole}); }
     // Recovery snapshots are not a second operational database. Only authentication/session writes are permitted.
     if (siteRole !== 'primary' && m !== 'GET' && !(m === 'POST' && ['/api/login','/api/logout'].includes(p))) return err(res, 423, 'SIAP Recovery sedang standby (baca saja). Pencatatan dan perubahan data dinonaktifkan.');
     if (p === '/api/login' && m === 'POST') {

@@ -45,3 +45,7 @@
 @media print{body.print-kbm header,body.print-kbm nav,body.print-kbm #global,body.print-kbm #demo,body.print-kbm #kbmAdmin,body.print-kbm .kbm-controls,body.print-kbm .kbm-row-actions,body.print-kbm dialog{display:none!important}body.print-kbm .layout{display:block}body.print-kbm main{padding:0}body.print-kbm #kbm{display:block!important;border:0}body.print-kbm .kbm-entry{break-inside:avoid}body.print-kbm-qr>*{display:none!important}body.print-kbm-qr #kbmQrDialog[open]{display:block!important;position:static!important;border:none!important}body.print-kbm-qr #kbmQrDialog .actions{display:none!important}}
 
 @media print{body.print-kbm #app{display:block!important}body.print-kbm-qr #kbmQrDialog[open]{visibility:visible!important}body.print-kbm-qr #kbmQrDialog *{visibility:visible!important}}
+/* Room confirmation evidence, not live location tracking */
+.kbm-room-evidence{padding:12px;background:#f7faff;border:1px solid var(--line);border-radius:9px;margin:12px 0;display:grid;gap:8px}
+.kbm-room-evidence p{margin:0}.kbm-room-evidence-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.kbm-room-evidence-row .muted{overflow-wrap:anywhere}
+#kbmRoomCheckDialog{width:min(94vw,540px);max-height:90vh;overflow:auto}#kbmRoomCheckImg{display:block;max-width:100%;height:auto;margin:12px auto}#kbmRoomCheckCode{font-family:monospace;font-size:.8rem}#kbmRoomCheckClose{margin-top:12px}

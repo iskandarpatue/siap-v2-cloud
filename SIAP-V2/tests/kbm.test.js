@@ -11,8 +11,11 @@ test('KBM additive migration, teacher/piket scope, checkpoints, privacy, backup/
  await src.exec("INSERT INTO siap_v2.classes VALUES('X A'); INSERT INTO siap_v2.students(nis,name,class,token) VALUES('TEST','Fiktif','X A','t'); CREATE ROLE siap_runtime; GRANT USAGE ON SCHEMA siap_v2 TO siap_runtime;");
  const migration=fs.readFileSync(require('node:path').join(__dirname,'../supabase/migrations/210_kbm.sql'),'utf8');
  for(let i=0;i<2;i++)await src.exec('BEGIN;'+migration+';COMMIT');
+ // Real upgrade of an already-migrated V2.1.1 database; second run is harmless.
+ const roomMigration=fs.readFileSync(require('node:path').join(__dirname,'../supabase/migrations/212_kbm_room_checks.sql'),'utf8');
+ for(let i=0;i<2;i++)await src.exec('BEGIN;'+roomMigration+';COMMIT');
  assert.equal((await src.query('SELECT count(*)::int AS n FROM siap_v2.students')).rows[0].n,1);
- await src.exec("SET ROLE siap_runtime");await src.query('SELECT * FROM siap_v2.kbm_sessions');await assert.rejects(()=>src.query('CREATE TABLE siap_v2.not_allowed(id int)'),/permission denied/);await src.exec("RESET ROLE; CREATE ROLE anon; SET ROLE anon");await assert.rejects(()=>src.query('SELECT * FROM siap_v2.kbm_sessions'),/permission denied/);await src.exec('RESET ROLE');
+ await src.exec("SET ROLE siap_runtime");await src.query('SELECT * FROM siap_v2.kbm_sessions');await src.query('SELECT * FROM siap_v2.kbm_room_checks');await assert.rejects(()=>src.query('CREATE TABLE siap_v2.not_allowed(id int)'),/permission denied/);await src.exec("RESET ROLE; CREATE ROLE anon; SET ROLE anon");await assert.rejects(()=>src.query('SELECT * FROM siap_v2.kbm_sessions'),/permission denied/);await assert.rejects(()=>src.query('SELECT * FROM siap_v2.kbm_room_checks'),/permission denied/);await src.exec('RESET ROLE');
  await src.exec("SET search_path=siap_v2,pg_catalog");
  const ins=async(login,role)=>{const r=await src.query("INSERT INTO users(login,display_name,role,salt,digest,must_change) VALUES($1,$1,$2,'s','d',0) RETURNING *",[login,role]);return r.rows[0];};
  const admin=(await src.query('SELECT * FROM users WHERE id=0')).rows[0],guru=await ins('guru-fiktif','subject_teacher'),guru2=await ins('guru-lain','teacher'),piket=await ins('piket','piket'),head=await ins('kepsek','principal'),lib=await ins('lib','library');
@@ -54,6 +57,8 @@ test('KBM additive migration, teacher/piket scope, checkpoints, privacy, backup/
  assert.equal((await call(guru2,'POST',event,{phase:'in'})).status,404);
  assert.equal((await call(piket,'POST',event,{phase:'in'})).status,403);
  assert.equal((await call(guru,'POST',event,{phase:'mid'})).status,409);
+ const requestRoom='/api/kbm/sessions/'+id+'/room-check';
+ assert.equal((await call(piket,'POST',requestRoom,{inRoom:true})).status,409); // before start
  const body={phase:'in',note:'Tujuan Fiktif',confirmed:true,code:qr.code,location:{lat:0,lon:0,accuracy:10}};
  assert.equal((await call(guru,'POST',event,{...body,code:'wrong'})).status,409);
  assert.equal((await call(guru,'POST',event,{...body,confirmed:false})).status,400);
@@ -63,16 +68,71 @@ test('KBM additive migration, teacher/piket scope, checkpoints, privacy, backup/
  assert.equal((await ok(guru,'GET','/api/kbm/sessions?day=2027-01-11')).rows[0].room_name,'Lab Fisika');
  assert.equal((await call(guru,'POST',event,body)).status,409);
  assert.equal((await call(admin,'POST','/api/kbm/sessions/'+id+'/cancel')).status,409);
+ // Room confirmation is a distinct, single-use in-person check, not backdated attendance.
+ now=Date.parse('2027-01-04T08:06:00+08:00');
+ assert.equal((await call(guru,'POST',requestRoom,{inRoom:true})).status,403);
+ assert.equal((await call(head,'POST',requestRoom,{inRoom:true})).status,403);
+ assert.equal((await call(piket,'POST',requestRoom,{inRoom:false})).status,400);
+ assert.equal((await call(admin,'POST',requestRoom,{inRoom:true},'standby')).status,423);
+ const issued=await ok(piket,'POST',requestRoom,{inRoom:true},201);
+ assert.match(issued.qr,/^data:image\/png/);assert.match(issued.code,/^SIAPKBM-CHECK-[a-f0-9]{40}$/);
+ assert.equal(issued.remainingMs,180000);
+ assert.equal((await call(piket,'POST',requestRoom,{inRoom:true})).status,409);
+ const confirmRoom=requestRoom+'/'+issued.id;
+ const proof={code:issued.code,confirmed:true,location:{lat:0,lon:0,accuracy:10}};
+ assert.equal((await call(guru2,'POST',confirmRoom,proof)).status,404);
+ assert.equal((await call(piket,'POST',confirmRoom,proof)).status,403);
+ assert.equal((await call(guru,'POST',confirmRoom,{...proof,code:qr.code})).status,400);
+ assert.equal((await call(guru,'POST',confirmRoom,{...proof,confirmed:false})).status,400);
+ const teacherView=(await ok(guru,'GET','/api/kbm/sessions?day=2027-01-04')).rows[0];
+ assert.equal(teacherView.canConfirmRoomCheck,issued.id);assert.equal(teacherView.roomChecks[0].state,'pending');
+ assert(!JSON.stringify(teacherView).includes(issued.code));assert(!JSON.stringify(teacherView).includes('token_hash'));
+ assert.equal((await ok(guru,'POST',confirmRoom,proof,201)).needsReview,false);
+ assert.equal((await call(guru,'POST',confirmRoom,proof)).status,409);
+ const second=await ok(piket,'POST',requestRoom,{inRoom:true},201);
+ const confirm2=requestRoom+'/'+second.id;
+ assert.equal((await call(guru,'POST',confirm2,{...proof,code:second.code,location:{lat:1,lon:0,accuracy:10}})).status,409);
+ assert.equal((await ok(guru,'POST',confirm2,{...proof,code:second.code,location:null,requestReview:true},201)).needsReview,true);
+ const third=await ok(piket,'POST',requestRoom,{inRoom:true},201);
+ now=Date.parse('2027-01-04T08:10:00+08:00');
+ assert.equal((await call(guru,'POST',requestRoom+'/'+third.id,{...proof,code:third.code})).status,409);
+ assert.equal((await call(piket,'POST',requestRoom,{inRoom:true})).status,409);
+ const monitorView=(await ok(piket,'GET','/api/kbm/sessions?day=2027-01-04')).rows[0];
+ assert.deepEqual(monitorView.roomChecks.map(c=>c.state).sort(),['expired','review','verified']);
+ assert(!JSON.stringify(monitorView).includes('token_hash'));assert(!JSON.stringify(monitorView).includes('"latitude"'));
+ assert.equal(monitorView.events.length,1);
+ const stored=(await src.query('SELECT * FROM siap_v2.kbm_room_checks')).rows;
+ assert.equal(stored.length,3);assert(stored.every(c=>c.token_hash!==issued.code&&c.token_hash.length===64));
+ assert(!JSON.stringify(stored).includes(issued.code));assert(!JSON.stringify(stored).includes('"latitude"'));
+ await src.exec('SET ROLE siap_runtime');
+ assert.equal((await src.query('SELECT count(*)::int AS n FROM siap_v2.kbm_room_checks')).rows[0].n,3);
+ assert.equal((await src.query('UPDATE siap_v2.kbm_room_checks SET issuer_name=issuer_name WHERE id=$1 RETURNING id',[issued.id])).rows.length,1);
+ await src.exec('RESET ROLE');
  now=Date.parse('2027-01-04T08:37:00+08:00');
  await ok(guru,'POST',event,{...body,phase:'mid',note:''},201);
  now=Date.parse('2027-01-04T09:27:00+08:00');
  await ok(guru,'POST',event,{...body,phase:'out',note:'Selesai'},201);
+ assert.equal((await call(admin,'POST',requestRoom,{inRoom:true})).status,409);
  const report=(await ok(head,'GET','/api/kbm/sessions?day=2027-01-04')).rows[0];
  assert.match(report.status,/^Lengkap/);assert.equal(report.events.length,3);assert(!JSON.stringify(report).includes('"latitude"'));assert(!JSON.stringify(report).includes('"code"'));
  const review='/api/kbm/sessions/'+id+'/review';assert.equal((await call(head,'POST',review,{outcome:'confirmed',note:'Dicek'})).status,403);
  await ok(piket,'POST',review,{outcome:'confirmed',note:'Dicek langsung'},201);
  assert.equal((await call(guru,'POST',review,{outcome:'confirmed',note:'Dicek'})).status,403);
  assert.equal((await call(admin,'POST',review,{outcome:'confirmed',note:'Dicek'},'standby')).status,423);
+ // A later live room check can be recorded even when the original check-in window was missed.
+ now=Date.parse('2027-01-04T09:35:00+08:00');
+ await ok(admin,'POST','/api/kbm/sessions',{...plan,starts:'10:00',ends:'10:20',repeat:1},201);
+ now=Date.parse('2027-01-04T10:10:00+08:00');
+ const missed=(await ok(guru,'GET','/api/kbm/sessions?day=2027-01-04')).rows.find(s=>s.starts==='10:00');
+ assert(!missed.actions.includes('in'));assert.equal(missed.events.length,0);
+ const missingPath='/api/kbm/sessions/'+missed.id+'/room-check';
+ const lateProof=await ok(piket,'POST',missingPath,{inRoom:true},201);
+ await ok(guru,'POST',missingPath+'/'+lateProof.id,{...proof,code:lateProof.code},201);
+ const stillMissed=(await ok(guru,'GET','/api/kbm/sessions?day=2027-01-04')).rows.find(s=>s.id===missed.id);
+ assert.equal(stillMissed.events.length,0);assert.equal(stillMissed.roomChecks[0].state,'verified');
+ // A room request/confirmation cannot be fabricated after the session ends.
+ now=Date.parse('2027-01-04T10:21:00+08:00');
+ assert.equal((await call(piket,'POST',missingPath,{inRoom:true})).status,409);
  now=Date.parse('2027-01-11T08:05:00+08:00');
  const next=(await ok(guru,'GET','/api/kbm/sessions?day=2027-01-11')).rows[0],evt='/api/kbm/sessions/'+next.id+'/event';
  assert.equal((await call(guru,'POST',evt,{...body,location:null})).status,409);
@@ -102,6 +162,9 @@ test('KBM additive migration, teacher/piket scope, checkpoints, privacy, backup/
  assert.deepEqual((await dst.query('SELECT * FROM siap_v2.kbm_events ORDER BY session_id,phase')).rows,(await src.query('SELECT * FROM siap_v2.kbm_events ORDER BY session_id,phase')).rows);
  assert.deepEqual((await dst.query('SELECT * FROM siap_v2.kbm_rooms ORDER BY id')).rows,(await src.query('SELECT * FROM siap_v2.kbm_rooms ORDER BY id')).rows);
  assert.deepEqual((await dst.query('SELECT * FROM siap_v2.kbm_sessions ORDER BY id')).rows,(await src.query('SELECT * FROM siap_v2.kbm_sessions ORDER BY id')).rows);
+ assert.deepEqual((await dst.query('SELECT * FROM siap_v2.kbm_room_checks ORDER BY id')).rows,(await src.query('SELECT * FROM siap_v2.kbm_room_checks ORDER BY id')).rows);
+ const oldKBM={...snap,format:'SIAP-V2-KBM1',tables:Object.fromEntries(Object.entries(snap.tables).filter(([k])=>k!=='kbm_room_checks'))};
+ const upgradedKBM=backup.open(backup.seal(oldKBM,pw),pw);backup.checkPayload(upgradedKBM);assert.deepEqual(upgradedKBM.tables.kbm_room_checks,[]);
  const legacy={...snap,format:'SIAP-V2-RC1',tables:Object.fromEntries(Object.entries(snap.tables).filter(([k])=>!k.startsWith('kbm_')))};
  const upgraded=backup.open(backup.seal(legacy,pw),pw);assert.deepEqual(upgraded.tables.kbm_sessions,[]);
  // HTTP handler integration: exact origin matching, valid session, role and standby guard.
@@ -121,6 +184,6 @@ test('KBM additive migration, teacher/piket scope, checkpoints, privacy, backup/
  assert.equal((await req('PUT',pathHTTP,'custom.example','https://custom.example',asAdmin,{name:'Ruang HTTP baru'})).status,200);
  const deletedHTTP=await req('DELETE',pathHTTP,'custom.example','https://custom.example',asAdmin,{});assert.equal(deletedHTTP.status,200,deletedHTTP.body);
  const health=await req('GET','/api/health','custom.example','https://custom.example');
- assert.equal(JSON.parse(health.body).kbmVersion,'2.1.1-rc.1');
+ assert.equal(JSON.parse(health.body).kbmVersion,'2.1.2-rc.1');
  role='standby';assert.equal((await req('POST',review,'custom.example','https://custom.example',asAdmin,{outcome:'confirmed',note:'test'})).status,423);
 });

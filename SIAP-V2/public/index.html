@@ -38,7 +38,7 @@
 <section id="backup" class="panel" hidden><span class="eyebrow">ADMINISTRATOR</span><h2>Cadangan database cloud</h2><p id="backupV1Status" role="status">Memeriksa kapasitas...</p><p>Cadangan terenkripsi dibuat oleh pengelola sekolah melalui alat backup pada komputer tepercaya. Simpan di luar GitHub dan Vercel.</p><p class="notice">Jangan gunakan data asli sebelum uji backup dan pemulihan berhasil.</p></section>
 <section id="kbm" class="panel" hidden>
  <span class="eyebrow">KEGIATAN BELAJAR MENGAJAR</span><h2>E-Jurnal KBM</h2>
- <p class="muted">Verifikasi pada awal, tengah dan akhir sesi. Lokasi diperiksa hanya saat Anda menekan tombol konfirmasi; koordinat HP tidak disimpan. Catatan yang belum terverifikasi ditinjau piket, bukan otomatis alpa.</p>
+ <p class="muted">Verifikasi awal, tengah, akhir, serta pemeriksaan ruang langsung oleh piket. Lokasi hanya diperiksa setelah tindakan guru; koordinat HP tidak disimpan. Hasil QR dan area bukan bukti kehadiran terus-menerus. Catatan yang belum terverifikasi ditinjau piket, bukan otomatis alpa.</p>
  <div id="kbmAdmin" hidden>
   <details class="tools"><summary>1. Pengaturan area sekolah & QR ruang</summary>
    <form id="kbmConfig" class="formgrid">
@@ -66,7 +66,7 @@
    <p class="muted">Buat akun Guru mata pelajaran atau Wali kelas melalui Manajemen pengguna. Perubahan jadwal dilakukan dengan membatalkan jadwal tanpa catatan, lalu membuat jadwal pengganti.</p>
   </details>
  </div>
- <div class="kbm-controls actions"><label>Tanggal awal<input id="kbmDay" type="date" required></label><label>Sampai (opsional)<input id="kbmTo" type="date"></label><button id="kbmRefresh" type="button" class="secondary">Muat ulang</button><button id="kbmCsv" type="button" class="secondary">Ekspor CSV</button><button id="kbmPrint" type="button" class="secondary">Cetak / PDF</button></div>
+ <div class="kbm-controls actions"><label>Tanggal awal<input id="kbmDay" type="date" required></label><label>Sampai (opsional)<input id="kbmTo" type="date"></label><button id="kbmRefresh" type="button" class="secondary">Muat ulang</button><button id="kbmMonth" type="button" class="secondary">Bulan terpilih</button><button id="kbmCsv" type="button" class="secondary">Ekspor CSV</button><button id="kbmPrint" type="button" class="secondary">Cetak / PDF</button></div>
  <div id="kbmMetrics" class="metrics"></div><p id="kbmMsg" role="status"></p>
  <div id="kbmRows" class="kbm-list"></div>
 </section>
@@ -107,14 +107,23 @@
 <dialog id="kbmEventDialog" class="no-print">
  <h2 id="kbmEventTitle">Verifikasi KBM</h2><p id="kbmEventIdentity"></p>
  <form id="kbmEventForm">
-  <label>Tujuan pembelajaran / catatan<textarea id="kbmNote" rows="3" maxlength="1500"></textarea></label>
-  <label>Kode QR ruang<input id="kbmCode" autocomplete="off" maxlength="100" placeholder="Scan QR atau ketik kode pada label"></label>
+  <label id="kbmNoteLabel">Tujuan pembelajaran / catatan<textarea id="kbmNote" rows="3" maxlength="1500"></textarea></label>
+  <label><span id="kbmCodeLabel">Kode QR ruang</span><input id="kbmCode" autocomplete="off" maxlength="100" placeholder="Scan QR atau ketik kode pada label"></label>
   <button id="kbmScan" type="button" class="secondary">Scan QR kamera</button><div id="kbmCamera" hidden></div>
-  <p class="notice">Lokasi diminta saat menekan tombol Kirim. SIAP hanya menyimpan hasil verifikasi area, bukan koordinat HP. QR statis bukan bukti keberadaan mutlak.</p>
-  <label><input id="kbmConfirm" type="checkbox" class="check" required> Saya mengonfirmasi bahwa catatan ini sesuai keadaan sebenarnya dan menyetujui pemeriksaan lokasi saat ini.</label>
+  <p class="notice">Lokasi diminta saat menekan tombol Kirim, kecuali Anda memilih tanpa lokasi. SIAP menyimpan hasil area, bukan koordinat HP. QR sementara harus diterima langsung dari piket yang berada di ruang terjadwal.</p>
+  <label><input id="kbmConfirm" type="checkbox" class="check" required> Saya mengonfirmasi catatan sesuai keadaan sebenarnya dan memahami pemeriksaan lokasi hanya dilakukan jika saya mengizinkannya.</label>
+  <label><input id="kbmNoLocation" type="checkbox" class="check"> Jangan ambil lokasi; ajukan pemeriksaan piket.</label>
   <label><input id="kbmReviewFallback" type="checkbox" class="check"> Ajukan pemeriksaan piket bila lokasi atau QR tidak terverifikasi (termasuk bila tidak memberikan izin lokasi).</label>
   <p id="kbmEventMsg" role="status"></p><div class="actions"><button id="kbmSend">Kirim verifikasi</button><button type="button" id="kbmEventClose" class="secondary">Batal</button></div>
  </form>
+</dialog>
+<dialog id="kbmRoomCheckDialog" class="no-print">
+ <h2>QR verifikasi ruang sementara</h2><p id="kbmRoomCheckIdentity"></p>
+ <p class="notice">Perlihatkan langsung kepada guru di ruang terjadwal. Jangan kirim QR melalui chat atau tangkapan layar. Hanya berlaku satu kali dan maksimal tiga menit.</p>
+ <p id="kbmRoomCheckExpiry" role="status"></p>
+ <img id="kbmRoomCheckImg" width="260" height="260" alt="QR sementara untuk pemeriksaan langsung" hidden>
+ <label>Kode cadangan<input id="kbmRoomCheckCode" readonly autocomplete="off"></label>
+ <button id="kbmRoomCheckClose" type="button" class="secondary">Tutup</button>
 </dialog>
 <dialog id="kbmQrDialog"><h2 id="kbmQrName"></h2><img id="kbmQrImg" width="240" height="240" alt="QR ruang"><p id="kbmQrCode"></p><p class="muted">Tempel di ruang yang sesuai. QR dapat disalin, gunakan pemeriksaan lanjutan.</p><div class="actions"><button type="button" id="kbmQrPrint">Cetak label</button><button type="button" class="secondary" id="kbmQrClose">Tutup</button></div></dialog>
 <dialog id="kbmReviewDialog" class="no-print"><h2>Pemeriksaan petugas piket</h2><p id="kbmReviewIdentity"></p><form id="kbmReviewForm"><label>Hasil<select id="kbmOutcome"><option value="confirmed">Kehadiran dikonfirmasi langsung</option><option value="excused">Izin / penugasan lain</option><option value="followup">Perlu tindak lanjut</option></select></label><label>Alasan / bukti pemeriksaan<textarea id="kbmReviewNote" required minlength="5" maxlength="1000" rows="3"></textarea></label><p id="kbmReviewMsg" role="status"></p><div class="actions"><button>Simpan pemeriksaan</button><button type="button" class="secondary" id="kbmReviewClose">Batal</button></div></form></dialog>
