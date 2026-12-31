@@ -49,8 +49,9 @@
     <div class="actions"><button type="button" id="kbmCenter" class="secondary">Ambil titik saat berada di sekolah</button><button>Simpan area</button></div>
    </form>
    <p class="muted">Radius adalah batas area sekolah, bukan ruang kelas. Kalibrasikan dengan HP di lapangan sebelum digunakan.</p>
-   <form id="kbmRoomForm" class="formgrid"><label>Nama ruang fisik<input id="kbmRoomName" required maxlength="80" placeholder="Contoh: Ruang XII-A"></label><div><button>Tambah ruang</button></div></form>
-   <div class="scroll"><table><thead><tr><th>Ruang</th><th>Aksi</th></tr></thead><tbody id="kbmRoomRows"></tbody></table></div>
+   <form id="kbmRoomForm" class="formgrid"><label>Nama ruang fisik<input id="kbmRoomName" required maxlength="80" placeholder="Contoh: Ruang XII-A"></label><div class="actions"><button id="kbmRoomSave" type="submit">Tambah ruang</button><button id="kbmRoomCancel" type="button" class="secondary" hidden>Batal edit</button></div></form>
+   <p id="kbmRoomMsg" role="status"></p>
+   <div class="scroll"><table><thead><tr><th>Ruang</th><th>Status</th><th>Aksi</th></tr></thead><tbody id="kbmRoomRows"></tbody></table></div>
   </details>
   <details class="tools"><summary>2. Jadwal mengajar</summary>
    <form id="kbmSchedule" class="formgrid">

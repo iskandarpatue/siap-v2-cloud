@@ -10,6 +10,7 @@ const validDay=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isF
 const validClock=s=>typeof s==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 const at=(d,t)=>Date.parse(d+'T'+t+':00+08:00');
 const MIN=60000;
+const clockOf=n=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Makassar',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(n));
 const txt=(s,max,min=1)=>typeof s==='string'&&s.trim().length>=min&&s.trim().length<=max?s.trim():null;
 const num=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 const integer=(v,min,max)=>Number.isInteger(v)&&num(v,min,max);
@@ -57,16 +58,55 @@ async function kbm({db,actor,p,m,u,b,respond,siteRole,now=Date.now()}){
  }
  if(p==='/api/kbm/rooms'&&m==='POST'&&admin){
   const name=txt(b.name,80);if(!name)return err(400,'Isi nama ruang.');
-  if(await one('SELECT id FROM kbm_rooms WHERE name=?',name))return err(409,'Ruang sudah ada.');
+  if(await one('SELECT id FROM kbm_rooms WHERE LOWER(name)=LOWER(?)',name))return err(409,'Nama ruang sudah ada (termasuk arsip).');
   const id=uuid();await run('INSERT INTO kbm_rooms(id,name,code) VALUES(?,?,?)',id,name,code());await audit('Tambah ruang KBM',name);return json(201,{id});
+ }
+ const roomById=p.match(/^\/api\/kbm\/rooms\/([a-f0-9-]{36})$/);
+ // startTx holds the same transaction-scoped advisory lock as schedule creation,
+ // so room changes and reference checks cannot race another SIAP request.
+ if(roomById&&admin&&['PUT','DELETE'].includes(m)){
+  const id=roomById[1],r=await one('SELECT id,name,active FROM kbm_rooms WHERE id=?',id);
+  if(!r)return err(404,'Ruang tidak ditemukan.');
+  if(m==='PUT'){
+   const name=txt(b.name,80);if(!name)return err(400,'Isi nama ruang (maksimal 80 karakter).');
+   if(await one('SELECT id FROM kbm_rooms WHERE LOWER(name)=LOWER(?) AND id<>?',name,id))return err(409,'Nama ruang sudah ada (termasuk arsip).');
+   await run('UPDATE kbm_rooms SET name=? WHERE id=?',name,id);
+   // Preserve historical labels and any session that already has a verification/review.
+   // Update upcoming or still-running, unrecorded sessions; QR and room ID stay unchanged.
+   const changed=await run(`UPDATE kbm_sessions s SET room_name=? WHERE room_id=? AND NOT cancelled
+    AND (day>? OR (day=? AND ends>?))
+    AND NOT EXISTS (SELECT 1 FROM kbm_events e WHERE e.session_id=s.id)
+    AND NOT EXISTS (SELECT 1 FROM kbm_reviews v WHERE v.session_id=s.id)`,name,id,dayOf(now),dayOf(now),clockOf(now));
+   await audit('Edit ruang KBM',r.name+' → '+name);return json(200,{ok:true,updatedSchedules:changed.changes});
+  }
+  // Historical sessions retain their FK. An unused room can be deleted, otherwise archive
+  // only once no schedule can still receive check-in/check-out.
+  if(!await one('SELECT id FROM kbm_sessions WHERE room_id=? LIMIT 1',id)){
+   await run('DELETE FROM kbm_rooms WHERE id=?',id);await audit('Hapus ruang KBM',r.name);return json(200,{ok:true,archived:false});
+  }
+  const cutoff=now-30*MIN;
+  if(await one('SELECT id FROM kbm_sessions WHERE room_id=? AND NOT cancelled AND (day>? OR (day=? AND ends>=?)) LIMIT 1',id,dayOf(cutoff),dayOf(cutoff),clockOf(cutoff)))return err(409,'Ruang masih memiliki jadwal aktif/mendatang. Selesaikan atau batalkan jadwal terlebih dahulu.');
+  if(r.active){await run('UPDATE kbm_rooms SET active=FALSE WHERE id=?',id);await audit('Arsipkan ruang KBM',r.name);}
+  return json(200,{ok:true,archived:true});
+ }
+ const restoreRoom=p.match(/^\/api\/kbm\/rooms\/([a-f0-9-]{36})\/activate$/);
+ if(restoreRoom&&admin&&m==='POST'){
+  const id=restoreRoom[1],r=await one('SELECT id,name,active FROM kbm_rooms WHERE id=?',id);
+  if(!r)return err(404,'Ruang tidak ditemukan.');
+  if(await one('SELECT id FROM kbm_rooms WHERE LOWER(name)=LOWER(?) AND id<>? AND active=TRUE',r.name,id))return err(409,'Ruang aktif dengan nama tersebut sudah ada. Edit nama arsip terlebih dahulu.');
+  if(!r.active){
+   await run('UPDATE kbm_rooms SET active=TRUE, code=? WHERE id=?',code(),id);
+   await audit('Aktifkan ruang KBM (QR baru)',r.name);
+  }
+  return json(200,{ok:true});
  }
  const roomMatch=p.match(/^\/api\/kbm\/rooms\/([a-f0-9-]{36})\/qr$/);
  if(roomMatch&&admin&&m==='GET'){
-  const r=await one('SELECT * FROM kbm_rooms WHERE id=?',roomMatch[1]);if(!r)return err(404,'Ruang tidak ditemukan.');
+  const r=await one('SELECT * FROM kbm_rooms WHERE id=? AND active=TRUE',roomMatch[1]);if(!r)return err(404,'Ruang tidak ditemukan.');
   return json(200,{name:r.name,code:r.code,qr:await QRCode.toDataURL(r.code,{margin:2,width:320})});
  }
  if(roomMatch&&admin&&m==='POST'){
-  if(!await one('SELECT id FROM kbm_rooms WHERE id=?',roomMatch[1]))return err(404,'Ruang tidak ditemukan.');
+  if(!await one('SELECT id FROM kbm_rooms WHERE id=? AND active=TRUE',roomMatch[1]))return err(404,'Ruang tidak ditemukan.');
   await run('UPDATE kbm_rooms SET code=? WHERE id=?',code(),roomMatch[1]);await audit('Rotasi QR kelas',roomMatch[1]);return json(200,{ok:true});
  }
  if(p==='/api/kbm/sessions'&&m==='POST'&&admin){

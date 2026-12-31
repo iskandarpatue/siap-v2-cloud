@@ -268,6 +268,7 @@ $('activationFinish').onsubmit=async e=>{
 window.addEventListener('pagehide',clearActivation);
 window.addEventListener('pagehide',clearAccountSecrets);
 // E-jurnal KBM: do not call geolocation except after explicit user action.
+let kbmRoomTarget=null;
 let kbmData=null,kbmTarget=null,kbmCamera=null,kbmStarting=null,kbmStopping=null,kbmEpoch=0,kbmReviewTarget=null,kbmReq=0;
 const kbmIsTeacher=()=>['teacher','subject_teacher'].includes(currentAccount?.role);
 const kbmMayReview=()=>['admin','piket','attendance'].includes(currentAccount?.role)&&currentAccount?.siteRole==='primary';
@@ -278,16 +279,38 @@ const kbmTime=s=>new Date(s).toLocaleString('id-ID',{timeZone:'Asia/Makassar',ho
 function kbmPosition(){return new Promise((resolve,reject)=>{if(!navigator.geolocation)return reject(Error('Lokasi tidak tersedia di perangkat ini.'));
  navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy}),()=>reject(Error('Lokasi ditolak, tidak tersedia, atau waktu permintaan habis.')), {enableHighAccuracy:true,maximumAge:0,timeout:15000});
 });}
-function kbmAction(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){say('kbmMsg',e.message);}finally{b.disabled=false;}};return b;}
+function kbmAction(label,fn,msg='kbmMsg'){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){say(msg,e.message);}finally{b.disabled=false;}};return b;}
 function kbmEl(tag,t,cl){const el=document.createElement(tag);el.textContent=t;if(cl)el.className=cl;return el;}
-async function kbmLoadConfig(){
+async function kbmLoadConfig(loadArea=true){
  const r=await api('/api/kbm/config');if(tab!=='kbm')return;
- if(r.config){for(const [id,k] of [['kbmLat','latitude'],['kbmLon','longitude'],['kbmRadius','radius'],['kbmAccuracy','accuracy']])$(id).value=r.config[k];}
+ if(loadArea&&r.config){for(const [id,k] of [['kbmLat','latitude'],['kbmLon','longitude'],['kbmRadius','radius'],['kbmAccuracy','accuracy']])$(id).value=r.config[k];}
  for(const [id,list,lk,vk] of [['kbmTeacher',r.teachers,'display_name','id'],['kbmClass',r.classes,'name','name'],['kbmRoom',r.rooms.filter(x=>x.active),'name','id']]){
   const e=$(id),prev=e.value;e.replaceChildren(new Option('Pilih…',''),...list.map(o=>new Option(o[lk],o[vk])));if([...e.options].some(o=>o.value===prev))e.value=prev;
  }
  $('kbmRoomRows').replaceChildren();
- for(const r0 of r.rooms){const tr=document.createElement('tr');cell(tr,r0.name);const a=cell(tr,'');a.append(kbmAction('QR / cetak',async()=>{const r=await api('/api/kbm/rooms/'+r0.id+'/qr');say('kbmQrName',r.name);say('kbmQrCode',r.code);$('kbmQrImg').src=r.qr;$('kbmQrDialog').showModal();}),kbmAction('Ganti QR',async()=>{if(confirm('QR lama tidak berlaku. Cetak label baru?')){await api('/api/kbm/rooms/'+r0.id+'/qr','POST',{});say('kbmMsg','QR ruang diganti. Cetak label baru.');}}));$('kbmRoomRows').append(tr);}
+ for(const r0 of r.rooms){
+  const tr=document.createElement('tr');cell(tr,r0.name);cell(tr,r0.active?'Aktif':'Diarsipkan');const a=cell(tr,'');
+  const buttons=kbmEl('div','','actions');
+  const action=(label,fn)=>kbmAction(label,fn,'kbmRoomMsg');
+  buttons.append(action('Edit',()=>{kbmRoomTarget=r0.id;$('kbmRoomName').value=r0.name;say('kbmRoomSave','Simpan perubahan');show('kbmRoomCancel',true);say('kbmRoomMsg','Edit nama ruang: '+r0.name);$('kbmRoomName').focus();}));
+  if(r0.active){
+   buttons.append(action('QR / cetak',async()=>{const r=await api('/api/kbm/rooms/'+r0.id+'/qr');say('kbmQrName',r.name);say('kbmQrCode',r.code);$('kbmQrImg').src=r.qr;$('kbmQrDialog').showModal();}),
+    action('Ganti QR',async()=>{if(confirm('QR lama tidak berlaku. Cetak label baru?')){await api('/api/kbm/rooms/'+r0.id+'/qr','POST',{});say('kbmRoomMsg','QR ruang diganti. Cetak label baru.');}}));
+   const del=action('Hapus',async()=>{
+    if(!confirm('Hapus ruang "'+r0.name+'"? Ruang tanpa jadwal dihapus permanen; ruang bersejarah diarsipkan tanpa menghapus riwayat. Ruang dengan jadwal aktif/mendatang tidak dapat dihapus.'))return;
+    const result=await api('/api/kbm/rooms/'+r0.id,'DELETE',{});
+    if(kbmRoomTarget===r0.id)kbmResetRoomEdit();
+    await kbmLoadConfig(false);await kbmLoad();say('kbmRoomMsg',result.archived?'Ruang diarsipkan. Riwayat tetap tersedia.':'Ruang dihapus.');
+   });del.classList.add('danger');buttons.append(del);
+  }else{
+   buttons.append(action('Aktifkan kembali',async()=>{
+    if(!confirm('Aktifkan ruang "'+r0.name+'"? QR baru akan dibuat; cetak label baru.'))return;
+    await api('/api/kbm/rooms/'+r0.id+'/activate','POST',{});await kbmLoadConfig(false);say('kbmRoomMsg','Ruang diaktifkan. Cetak QR baru.');
+   }));
+  }
+  a.append(buttons);$('kbmRoomRows').append(tr);
+ }
+
 }
 async function kbmEnter(){
  show('kbmAdmin',currentAccount.role==='admin'&&currentAccount.siteRole==='primary');
@@ -325,7 +348,13 @@ async function kbmLoad(){
 async function kbmForm(e,operation,msg='kbmMsg'){e.preventDefault();const btn=e.currentTarget.querySelector('button[type=submit],button:not([type])');if(btn)btn.disabled=true;try{await operation();}catch(e){say(msg,e.message);}finally{if(btn)btn.disabled=false;}}
 $('kbmConfig').onsubmit=e=>kbmForm(e,async()=>{await api('/api/kbm/config','PUT',{latitude:Number($('kbmLat').value),longitude:Number($('kbmLon').value),radius:Number($('kbmRadius').value),accuracy:Number($('kbmAccuracy').value)});await kbmLoad();say('kbmMsg','Area sekolah disimpan.');});
 $('kbmCenter').onclick=async()=>{if(!confirm('Ambil koordinat perangkat saat ini sebagai titik pusat sekolah? Gunakan hanya ketika berada di sekolah.'))return;try{const p=await kbmPosition();$('kbmLat').value=p.lat;$('kbmLon').value=p.lon;say('kbmMsg','Titik diisi. Perkiraan akurasi '+Math.round(p.accuracy)+' m. Periksa dan simpan area.');}catch(e){say('kbmMsg',e.message);}};
-$('kbmRoomForm').onsubmit=e=>kbmForm(e,async()=>{await api('/api/kbm/rooms','POST',{name:$('kbmRoomName').value});$('kbmRoomName').value='';await kbmLoadConfig();say('kbmMsg','Ruang ditambahkan.');});
+function kbmResetRoomEdit(){kbmRoomTarget=null;$('kbmRoomForm').reset();say('kbmRoomSave','Tambah ruang');show('kbmRoomCancel',false);}
+$('kbmRoomCancel').onclick=()=>{kbmResetRoomEdit();say('kbmRoomMsg','Edit dibatalkan.');};
+$('kbmRoomForm').onsubmit=e=>kbmForm(e,async()=>{
+ const target=kbmRoomTarget,b={name:$('kbmRoomName').value};
+ if(target)await api('/api/kbm/rooms/'+target,'PUT',b);else await api('/api/kbm/rooms','POST',b);
+ kbmResetRoomEdit();await kbmLoadConfig(false);await kbmLoad();say('kbmRoomMsg',target?'Nama ruang diperbarui. QR tetap berlaku; riwayat tidak berubah.':'Ruang ditambahkan.');
+},'kbmRoomMsg');
 $('kbmSchedule').onsubmit=e=>kbmForm(e,async()=>{const b={teacher_id:+$('kbmTeacher').value,class_name:$('kbmClass').value,room_id:$('kbmRoom').value,subject:$('kbmSubject').value,period:$('kbmPeriod').value,day:$('kbmStartDay').value,starts:$('kbmStart').value,ends:$('kbmEnd').value,repeat:+$('kbmRepeat').value};const r=await api('/api/kbm/sessions','POST',b);$('kbmDay').value=b.day;$('kbmTo').value='';await kbmLoad();say('kbmMsg',r.created+' jadwal ditambahkan.');});
 $('kbmRefresh').onclick=()=>kbmLoad().catch(e=>say('kbmMsg',e.message));$('kbmDay').onchange=()=>{if($('kbmTo').value&&$('kbmTo').value<$('kbmDay').value)$('kbmTo').value='';$('kbmRefresh').onclick();};$('kbmTo').onchange=$('kbmRefresh').onclick;
 function kbmOpenEvent(s,phase){
@@ -362,7 +391,7 @@ function kbmOpenReview(s){kbmReviewTarget=s.id;$('kbmReviewForm').reset();say('k
 $('kbmReviewForm').onsubmit=e=>kbmForm(e,async()=>{if(!kbmReviewTarget)return;await api('/api/kbm/sessions/'+kbmReviewTarget+'/review','POST',{outcome:$('kbmOutcome').value,note:$('kbmReviewNote').value});$('kbmReviewDialog').close();await kbmLoad();say('kbmMsg','Hasil pemeriksaan disimpan.');},'kbmReviewMsg');
 $('kbmReviewClose').onclick=()=>$('kbmReviewDialog').close();$('kbmReviewDialog').onclose=()=>{kbmReviewTarget=null;$('kbmReviewForm').reset();};
 $('kbmQrClose').onclick=()=>$('kbmQrDialog').close();$('kbmQrDialog').onclose=()=>{$('kbmQrImg').removeAttribute('src');say('kbmQrCode','');};
-async function kbmClose(){kbmReq++;kbmEpoch++;for(const id of ['kbmEventDialog','kbmReviewDialog','kbmQrDialog'])if($(id).open)$(id).close();await kbmStopCamera();kbmData=null;}
+async function kbmClose(){kbmResetRoomEdit();say('kbmRoomMsg','');kbmReq++;kbmEpoch++;for(const id of ['kbmEventDialog','kbmReviewDialog','kbmQrDialog'])if($(id).open)$(id).close();await kbmStopCamera();kbmData=null;}
 $('kbmQrPrint').onclick=()=>{document.body.classList.add('print-kbm-qr');window.print();document.body.classList.remove('print-kbm-qr');};
 $('kbmPrint').onclick=()=>{document.body.classList.add('print-kbm');window.print();document.body.classList.remove('print-kbm');};
 $('kbmCsv').onclick=()=>{
