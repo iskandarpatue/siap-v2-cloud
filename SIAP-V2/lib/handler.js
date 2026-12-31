@@ -31,7 +31,7 @@ function routeUrl(raw){
  if(u.pathname==='/api/handler'){const path=u.searchParams.get('__siap_route');if(!path||!(/^[a-zA-Z0-9_\/-]+$/.test(path)))return null;u.pathname='/api/'+path.replace(/^\/+/, '');}
  u.searchParams.delete('__siap_route');return u.pathname+u.search;
 }
-function makeHandler({getClient,getOrigin,getKey,getExtraOrigin=()=>undefined,getSiteRole=()=>undefined}){
+function makeHandler({getClient,getOrigin,getKey,getExtraOrigin=()=>undefined,getSiteRole=()=>undefined,getMode=()=>undefined}){
  return async(req,res)=>{
   let client,tx=false;
   try{
@@ -47,11 +47,15 @@ function makeHandler({getClient,getOrigin,getKey,getExtraOrigin=()=>undefined,ge
    if(!['GET','POST','PUT','DELETE'].includes(req.method))return send(res,405,'Metode tidak didukung.');
    const siteRole=getSiteRole()||'standby';
    if(!['primary','standby'].includes(siteRole))return send(res,503,'Konfigurasi SIAP_SITE_ROLE tidak valid.');
+   // Explicit activation only. An omitted mode remains acceptance; invalid values fail closed.
+   const configuredMode=getMode(),mode=configuredMode===undefined?'acceptance':configuredMode;
+   if(!['acceptance','production'].includes(mode))return send(res,503,'Konfigurasi SIAP_MODE tidak valid.');
+   if(siteRole!=='primary'&&mode==='production')return send(res,503,'Mode produksi hanya diizinkan pada situs utama.');
    req.siapUrl=target;req.siapBody=await parseBody(req);
    const key=getKey();if(!Buffer.isBuffer(key)||key.length!==32)return send(res,503,'Konfigurasi MFA belum valid.');
    client=await getClient();tx=true;await startTx(client);
    const db=new Db(client),buffer=new Response();
-   await route(req,buffer,db,key,siteRole);
+   await route(req,buffer,db,key,siteRole,mode);
    if(db.inner||buffer.status>=500){await client.query('ROLLBACK');tx=false;if(db.inner)return send(res,500,'Transaksi belum selesai.');}
    else{await client.query('COMMIT');tx=false;}
    res.writeHead(buffer.status,buffer.headers);res.end(buffer.body);
@@ -59,5 +63,5 @@ function makeHandler({getClient,getOrigin,getKey,getExtraOrigin=()=>undefined,ge
   finally{if(client)client.release?.();}
  };
 }
-const handler=makeHandler({getClient:()=>runtimePool().connect(),getOrigin:()=>process.env.SIAP_ORIGIN,getExtraOrigin:()=>process.env.SIAP_EXTRA_ORIGIN,getKey:()=>Buffer.from(process.env.SIAP_MFA_KEY||'','base64'),getSiteRole:()=>process.env.SIAP_SITE_ROLE});
+const handler=makeHandler({getClient:()=>runtimePool().connect(),getOrigin:()=>process.env.SIAP_ORIGIN,getExtraOrigin:()=>process.env.SIAP_EXTRA_ORIGIN,getKey:()=>Buffer.from(process.env.SIAP_MFA_KEY||'','base64'),getSiteRole:()=>process.env.SIAP_SITE_ROLE,getMode:()=>process.env.SIAP_MODE});
 module.exports={makeHandler,handler,common};

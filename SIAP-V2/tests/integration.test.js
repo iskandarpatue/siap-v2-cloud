@@ -13,8 +13,8 @@ test('End-to-end SIAP V2 with real embedded PostgreSQL, stateless handler recrea
  // PGlite supports one shared connection. Queue test requests like production transaction lock.
  let gate=Promise.resolve();
  async function getClient(){let release;const prior=gate;gate=new Promise(r=>release=r);await prior;return {query:(...a)=>pg.query(...a),release};}
- let siteRole='primary';
- const make=()=>makeHandler({getClient,getOrigin:()=>origin,getKey:()=>key,getSiteRole:()=>siteRole});
+ let siteRole='primary',mode,activeKey=key;
+ const make=()=>makeHandler({getClient,getOrigin:()=>origin,getExtraOrigin:()=> 'https://custom.example',getKey:()=>activeKey,getSiteRole:()=>siteRole,getMode:()=>mode});
  // recreate handler for every request to prove state is not held in process memory.
  const server=http.createServer((req,res)=>make()(req,res));await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(async()=>{await new Promise(r=>server.close(r));await pg.close();});
  function req(method,url,b,c,reqHost=host,reqOrigin=origin){return new Promise((resolve,reject)=>{const headers={Host:reqHost};if(c)headers.Cookie=c;if(method!=='GET'){headers.Origin=reqOrigin;headers['Content-Type']='application/json';if(b!==undefined)headers['Content-Length']=Buffer.byteLength(JSON.stringify(b));}const q=http.request({host:'127.0.0.1',port:server.address().port,path:url,method,headers},r=>{const chunks=[];r.on('data',d=>chunks.push(d));r.on('end',()=>{const raw=Buffer.concat(chunks).toString();let json;try{json=JSON.parse(raw);}catch{}resolve({status:r.statusCode,headers:r.headers,raw,json});});});q.on('error',reject);q.end(b===undefined||method==='GET'?undefined:JSON.stringify(b));});}
@@ -23,11 +23,31 @@ test('End-to-end SIAP V2 with real embedded PostgreSQL, stateless handler recrea
  const cookie=r=>{assert.equal(r.status,200,r.raw);return r.headers['set-cookie'][0].split(';')[0];};
  const step=()=>Math.floor(Date.now()/30000),s=step();
  assert.equal((await req('GET','/api/students')).status,401);
- assert.equal((await req('GET','/api/health')).json.database,'ready');
+ const acceptanceHealth=await ok('GET','/api/health');
+ assert.equal(acceptanceHealth.database,'ready');assert.equal(acceptanceHealth.mode,'acceptance');
+ assert.equal(acceptanceHealth.edition,'acceptance');assert.equal(acceptanceHealth.siteRole,'primary');
+ mode='typo';assert.equal((await req('GET','/api/health')).status,503);
+ mode='';assert.equal((await req('GET','/api/health')).status,503);
+ mode='production';
+ const productionHealth=await ok('GET','/api/health');
+ assert.equal(productionHealth.mode,'production');assert.equal(productionHealth.edition,'production');
+ assert.equal(productionHealth.release,'2.1.2-production-edition');
+ const customHealth=await req('GET','/api/health',null,undefined,'custom.example','https://custom.example');
+ assert.equal(customHealth.status,200);assert.deepEqual(customHealth.json,productionHealth);
+ assert.equal((await req('GET','/api/health',null,undefined,'untrusted.example','https://untrusted.example')).status,403);
+ assert.equal(productionHealth.version,'2.0.0-rc.1');assert.equal(productionHealth.kbmVersion,'2.1.2-rc.1');
+ activeKey=crypto.randomBytes(32);assert.equal((await req('GET','/api/health')).status,503);activeKey=key;
+ mode=undefined;
  assert.equal((await req('POST','/api/login',{user:'admin-siap-v2',password:pass,otp:mfa.totp(seed,s-1)},undefined,host,'https://evil.example')).status,403);
  const ac=cookie(await login('admin-siap-v2',pass,mfa.totp(seed,s-1)));
  assert.equal((await login('admin-siap-v2',pass,mfa.totp(seed,s-1))).status,401);
- assert.equal((await ok('GET','/api/me',null,ac)).version,'2.0.0-rc.1');
+ const meAcceptance=await ok('GET','/api/me',null,ac);
+ assert.equal(meAcceptance.version,'2.0.0-rc.1');assert.equal(meAcceptance.mode,'acceptance');assert.equal(meAcceptance.demo,true);
+ mode='production';
+ const meProduction=await ok('GET','/api/me',null,ac);
+ assert.equal(meProduction.stage,'production');assert.equal(meProduction.mode,'production');assert.equal(meProduction.demo,false);assert.equal(meProduction.edition,'production');
+ // Run the full existing end-to-end suite in production mode.
+ 
  assert.equal((await ok('GET','/api/handler?__siap_route=me',null,ac)).role,'admin');
  assert.deepEqual(await ok('GET','/api/students',null,ac),[]);
  const rows=[{nis:'00001',name:'Fiktif A',class:'X A'},{nis:'00002',name:'Fiktif B',class:'X B'}];
@@ -103,7 +123,11 @@ test('End-to-end SIAP V2 with real embedded PostgreSQL, stateless handler recrea
  assert.equal((await req('PUT','/api/users/0',{login:'evil'},ac)).status,403);
  // Switch only the test deployment into standby. Verify business records do not change.
  siteRole='standby';
- assert.equal((await ok('GET','/api/health')).siteRole,'standby');
+ assert.equal((await req('GET','/api/health')).status,503);
+ assert.equal((await req('POST','/api/students',{},ac)).status,503);
+ mode=undefined;
+ const standbyHealth=await ok('GET','/api/health');
+ assert.equal(standbyHealth.siteRole,'standby');assert.equal(standbyHealth.mode,'acceptance');assert.equal(standbyHealth.edition,'recovery');
  const readOnly=await ok('GET','/api/me',null,ac);
  assert.equal(readOnly.siteRole,'standby');assert.deepEqual(readOnly.tabs,['dashboard','report','recap','kbm','backup']);
  const original=await ok('GET','/api/students',null,ac);

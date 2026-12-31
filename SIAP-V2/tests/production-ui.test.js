@@ -1,0 +1,23 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+test('Public and signed-in deployment labels use server status, never guess production',async()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
+ const js=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8');
+ assert.match(html,/id="loginEdition"[^>]*>Status sistem belum terverifikasi/);
+ assert.match(html,/id="appEdition"/);
+ let response={ok:true,database:'ready',siteRole:'primary',mode:'production',edition:'production'},text='';
+ const ctx=vm.createContext({api:async()=>{if(response instanceof Error)throw response;return response;},say:(id,v)=>{assert.equal(id,'loginEdition');text=v;}});
+ vm.runInContext(js.slice(js.indexOf('// Deployment labels'),js.indexOf('async function enter()')),ctx);
+ const labels=info=>{ctx.info=info;return vm.runInContext('deploymentLabels(info)',ctx);};
+ await vm.runInContext('loadDeploymentInfo()',ctx);
+ assert.match(text,/Production Edition/);
+ assert.equal(labels(response).role,'UTAMA · PRODUKSI');
+ response={ok:true,database:'ready',siteRole:'primary',mode:'acceptance',edition:'acceptance'};
+ await vm.runInContext('loadDeploymentInfo()',ctx);assert.match(text,/data fiktif/);
+ response={ok:true,database:'ready',siteRole:'standby',mode:'production',edition:'production'};
+ await vm.runInContext('loadDeploymentInfo()',ctx);assert.match(text,/Standby/);
+ response=new Error('network');await vm.runInContext('loadDeploymentInfo()',ctx);assert.match(text,/belum terverifikasi/);
+ assert.match(labels({siteRole:'primary',mode:'production'}).notice,/belum terverifikasi/);
+ assert.match(labels({siteRole:'primary',stage:'acceptance'}).notice,/data fiktif/);
+ assert.match(labels({siteRole:'standby'}).notice,/baca saja/);
+});

@@ -1,7 +1,7 @@
 {
   "name": "siap-v2-cloud",
   "version": "2.0.0-rc.1",
-  "description": "SIAP V2 Cloud release candidate — data fiktif saja",
+  "description": "SIAP V2 Cloud — Production Edition, explicit activation",
   "directories": {
     "lib": "lib",
     "test": "tests"

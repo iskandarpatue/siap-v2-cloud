@@ -22,7 +22,18 @@ function cell(row,value){const td=document.createElement('td');td.textContent=va
 function button(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>Promise.resolve().then(fn).catch(e=>{say('studentMsg',e.message)});return b;}
 function globalMsg(s){say('global',s);show('global',!!s);}
 let currentAccount=null;const roleLabel={admin:'Administrator',principal:'Kepala sekolah',teacher:'Wali kelas',attendance:'Petugas presensi',subject_teacher:'Guru mata pelajaran',piket:'Piket pembelajaran',library:'Petugas perpustakaan'};
-async function enter(){const me=await api('/api/me');currentAccount=me;clearActivation();show('login',false);show('app',true);show('demo',me.demo);say('demo',me.siteRole==='primary'?'SIAP V2 · Sistem utama · Uji penerimaan data fiktif.':'SIAP V2 RECOVERY · STANDBY (baca saja) · Snapshot cadangan, bukan data terkini. Jangan catat presensi di sini.');say('siteRole',me.siteRole==='primary'?'UTAMA':'RECOVERY · STANDBY');const resetDate=Date.parse(me.mfa_reset_at||'');const resetRecent=Number.isFinite(resetDate)&&Math.abs(Date.now()-resetDate)<7*86400000;show('mfaRecoveryNotice',resetRecent);say('mfaRecoveryNotice',resetRecent?'MFA akun ini diatur ulang pada '+new Date(resetDate).toLocaleString('id-ID',{timeZone:'Asia/Makassar'})+' WITA. Jika tidak meminta perubahan ini, segera hubungi pengelola.':'');say('currentUser',me.name+' · '+roleLabel[me.role]+(me.class_name?' · '+me.class_name:''));document.querySelectorAll('[data-tab],[data-jump]').forEach(b=>b.hidden=!me.tabs.includes(b.dataset.tab||b.dataset.jump));show('auditDetails',me.role==='admin');show('passwordNotice',me.must_change);$('reportDay').value=me.day;await goto(me.tabs[0]);}
+// Deployment labels are derived from server configuration, not hostname or client storage.
+function deploymentLabels(info){
+ if(info?.siteRole==='standby')return {title:'V2 Recovery',login:'SIAP V2 Recovery · Standby (baca saja)',notice:'SIAP V2 RECOVERY · STANDBY (baca saja) · Snapshot cadangan, bukan data terkini. Jangan catat presensi di sini.',role:'RECOVERY · STANDBY'};
+ if(info?.siteRole==='primary'&&info.mode==='production'&&info.edition==='production')return {title:'V2 Production Edition',login:'V2 Production Edition · Sistem utama',notice:'Sistem utama · Gunakan data sekolah yang sah; jaga kerahasiaan akun dan data.',role:'UTAMA · PRODUKSI'};
+ if(info?.siteRole==='primary'&&(info.mode==='acceptance'||info.stage==='acceptance'))return {title:'V2 · Uji penerimaan',login:'V2 · Uji penerimaan — data fiktif saja',notice:'SIAP V2 · Sistem utama · Uji penerimaan hanya dengan data fiktif. Jangan masukkan data asli.',role:'UTAMA · UJI'};
+ return {title:'V2',login:'Status sistem belum terverifikasi — jangan masukkan data asli.',notice:'Status sistem belum terverifikasi — jangan masukkan data asli.',role:'BELUM TERVERIFIKASI'};
+}
+async function loadDeploymentInfo(){
+ try{const info=await api('/api/health');say('loginEdition',deploymentLabels(info.ok&&info.database==='ready'?info:null).login);}
+ catch{say('loginEdition',deploymentLabels(null).login);}
+}
+async function enter(){const me=await api('/api/me');currentAccount=me;clearActivation();show('login',false);show('app',true);const labels=deploymentLabels(me);say('appEdition',labels.title);show('demo',true);say('demo',labels.notice);say('siteRole',labels.role);const resetDate=Date.parse(me.mfa_reset_at||'');const resetRecent=Number.isFinite(resetDate)&&Math.abs(Date.now()-resetDate)<7*86400000;show('mfaRecoveryNotice',resetRecent);say('mfaRecoveryNotice',resetRecent?'MFA akun ini diatur ulang pada '+new Date(resetDate).toLocaleString('id-ID',{timeZone:'Asia/Makassar'})+' WITA. Jika tidak meminta perubahan ini, segera hubungi pengelola.':'');say('currentUser',me.name+' · '+roleLabel[me.role]+(me.class_name?' · '+me.class_name:''));document.querySelectorAll('[data-tab],[data-jump]').forEach(b=>b.hidden=!me.tabs.includes(b.dataset.tab||b.dataset.jump));show('auditDetails',me.role==='admin');show('passwordNotice',me.must_change);$('reportDay').value=me.day;await goto(me.tabs[0]);}
 function setLoginPasswordVisibility(visible){
  $('password').type=visible?'text':'password';$('loginShowSecret').textContent=visible?'Sembunyikan':'Tampilkan';$('loginShowSecret').setAttribute('aria-pressed',String(visible));$('loginShowSecret').setAttribute('aria-label',visible?'Sembunyikan password':'Tampilkan password');
 }
@@ -437,6 +448,7 @@ $('kbmCsv').onclick=()=>{
 };
 window.addEventListener('pagehide',()=>{kbmEpoch++;kbmRoomCheckEpoch++;kbmClearRoomCheckCode();void kbmStopCamera();});
 
+loadDeploymentInfo();
 enter().catch(()=>{});
 
 async function refreshBackupV1(){const b=await api('/api/backup-status');say('backupV1Status','Perkiraan ukuran total database PostgreSQL: '+(b.databaseBytes/1000000).toFixed(2)+' MB (termasuk overhead).');}

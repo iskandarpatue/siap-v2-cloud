@@ -16,7 +16,7 @@ const DUMMY = {
   salt: dummySalt,
   digest: crypto.scryptSync(crypto.randomBytes(32), dummySalt, 64).toString('hex')
 };
-async function route(req, res, db, mfaKey, siteRole = 'standby') {
+async function route(req, res, db, mfaKey, siteRole = 'standby', mode = 'acceptance') {
   const username = 'admin-siap-v2';
   const adminAccount = await db.prepare("SELECT * FROM users WHERE id=0 AND active=1 AND role='admin'").get();
   const sessions = new Sessions(db),
@@ -301,7 +301,24 @@ async function route(req, res, db, mfaKey, siteRole = 'standby') {
   };
   try {
     if (!p.startsWith('/api/')) return err(res, 404, 'Tidak ditemukan');
-    if (p === '/api/health' && m === 'GET') { await db.prepare('SELECT 1 FROM kbm_room_checks LIMIT 1').get(); return json(res, 200, {ok:true, version:'2.0.0-rc.1', database:'ready', mode:'acceptance', kbmVersion:'2.1.2-rc.1', siteRole}); }
+    if (p === '/api/health' && m === 'GET') {
+      await db.prepare('SELECT 1 FROM kbm_room_checks LIMIT 1').get();
+      if (mode === 'production') {
+        // Confirm the deployed key can open the administrator's existing MFA enrollment.
+        // Do not expose enrollment contents, change the OTP counter or reset anything.
+        let secret;
+        try {
+          const row = await mfa.enrollment(db, 0);
+          if (!row) return err(res, 503, 'Konfigurasi MFA administrator belum siap.');
+          secret = mfa.decrypt(mfaKey, 0, row);
+        } catch {
+          return err(res, 503, 'Konfigurasi MFA administrator belum siap.');
+        } finally {
+          if (secret) secret.fill(0);
+        }
+      }
+      return json(res, 200, {ok:true, version:'2.0.0-rc.1', database:'ready', mode, edition:siteRole==='standby'?'recovery':mode, release:'2.1.2-production-edition', kbmVersion:'2.1.2-rc.1', siteRole});
+    }
     // Recovery snapshots are not a second operational database. Only authentication/session writes are permitted.
     if (siteRole !== 'primary' && m !== 'GET' && !(m === 'POST' && ['/api/login','/api/logout'].includes(p))) return err(res, 423, 'SIAP Recovery sedang standby (baca saja). Pencatatan dan perubahan data dinonaktifkan.');
     if (p === '/api/login' && m === 'POST') {
@@ -417,9 +434,12 @@ async function route(req, res, db, mfaKey, siteRole = 'standby') {
     }
     if (p === '/api/me' && m === 'GET') return json(res, 200, {
       day: today(),
-      demo: true,
+      demo: mode !== 'production',
       version: '2.0.0-rc.1',
-      stage: 'acceptance',
+      stage: mode,
+      mode,
+      edition: siteRole==='standby'?'recovery':mode,
+      release: '2.1.2-production-edition',
       siteRole,
       login: actor.login,
       name: actor.display_name,
