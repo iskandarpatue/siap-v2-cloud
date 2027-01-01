@@ -1,0 +1,72 @@
+SIAP V2 PRODUCTION EDITION — IDENTITAS, WATERMARK & FAVICON
+Antarmuka 2027.01.01.3 | SMAN 1 Batudaa Pantai
+
+Paket kumulatif untuk SIAP V2 Production Edition (KBM 2.1.2).
+Termasuk patch Dashboard Profesional, Sidebar dan Logo Sekolah sebelumnya.
+
+PERUBAHAN BARU
+1. Kredit pengembang kecil di pojok kanan bawah, pada halaman login
+   dan semua halaman setelah login:
+   By. Pk Guru Iskandar - Tim IT SMANBATPAN
+   Ukuran 11px di desktop, 10px di HP; mengikuti warna tema. Kredit
+   adalah footer yang tidak menutupi form/konten. Pada halaman panjang
+   kredit berada di akhir halaman (gulir ke bawah), bukan melayang
+   di atas tombol dan tabel. Tidak ikut cetak laporan, kartu atau QR.
+2. Favicon SIAP asli: buku terbuka dan tanda centang emas dengan latar
+   biru navy. favicon.ico memuat 16, 32, 48, dan 64 piksel; favicon.png
+   adalah fallback 32 piksel. Ikon berbeda dari logo sekolah; logo
+   sekolah asli tetap tampil di halaman login dan header.
+3. Semua rujukan aset tampilan diberi versi 20270101.3 agar browser
+   memuat versi terkini. Tidak ada perubahan pada DB, MFA, logika app,
+   API, domain, konfigurasi Vercel, atau status production.
+
+CARA MEMASANG — JIKA PATCH SIDEBAR & LOGO SEBELUMNYA SUDAH DIPASANG
+1. Pastikan backup rutin berhasil. Ekstrak ZIP ini.
+2. Gabungkan empat file berikut dari SIAP-V2/public ke C:\SIAP-V2\public,
+   kemudian unggah ke GitHub di repositori iskandarpatue/siap-v2-cloud,
+   branch main, folder SIAP-V2/public:
+      index.html       (ganti)
+      workspace.css    (ganti)
+      favicon.ico      (baru)
+      favicon.png      (baru)
+   Keempat file harus terunggah dalam folder public, bukan root repo.
+   Tes yang diperbarui dalam tests/ bersifat opsional untuk deployment;
+   bila menjalankan npm test, gabungkan juga seluruh file tests dari paket.
+3. Commit changes, misalnya "SIAP - Kredit pengembang dan favicon".
+4. Tunggu deployment commit terbaru berstatus Ready di Vercel utama.
+
+CARA MEMASANG — JIKA PATCH SIDEBAR & LOGO BELUM DIPASANG
+Karena tampilan screenshot masih memakai login lama, gunakan paket
+kumulatif ini saja. Gabungkan subfolder SIAP-V2 di ZIP dengan proyek
+lokal, lalu unggah seluruh file yang ada di folder public dan lib
+di dalam paket ke folder SIAP-V2/public dan SIAP-V2/lib pada GitHub.
+File public:
+  index.html, style.css, app.js, appearance.css, appearance.js,
+  workspace.css, logo-sekolah.png, favicon.ico, favicon.png
+File lib:
+  routes.js
+Tiga file tests opsional untuk deployment; gabungkan untuk npm test.
+Gunakan isi hasil ekstrak ZIP (bukan node_modules atau folder pribadi
+dari proyek lokal). Pastikan jalur tidak menjadi SIAP-V2/SIAP-V2/public.
+Bila bisa unggah public dan lib dalam satu commit, agar backend dan
+frontend selaras. Jangan unggah ZIP, folder .env, runtime.private.json,
+backup, kredensial, atau alat backup privat.
+
+CARA CEK
+1. Buka https://siap.sman1batpan.my.id/ setelah deployment Production Ready.
+2. Ctrl+F5 atau buka tab samaran. Login: logo sekolah di sisi kiri
+   (desktop), OTP dan tema tetap ada, kredit di kanan bawah.
+3. Cek tab browser: ikon buku dan centang. Uji favicon secara langsung
+   lewat https://siap.sman1batpan.my.id/favicon.png?v=20270101.3
+   Jika file favicon sudah muncul tetapi tab masih berikon globe,
+   tutup tab lama dan buka ulang atau coba jendela samaran; cache ikon
+   browser terkadang lebih lama dibanding cache halaman.
+4. Login dan pilih beberapa tema. Kredit muncul di akhir halaman;
+   pada halaman panjang gulir ke bawah. Cek cetak laporan/QR: kredit
+   tidak seharusnya tercetak.
+5. Jika ada kendala, kirim screenshot halaman Deployments dan file
+   public di GitHub (jangan tampilkan informasi login atau rahasia).
+
+Tidak perlu menjalankan SQL, mengubah environment variable atau
+memulihkan database karena pembaruan tampilan. Jika ada masalah,
+rollback deployment kode ke versi sebelumnya yang diketahui baik.
