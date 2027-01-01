@@ -63,24 +63,85 @@ async function dashboard(){
  for(const [label,value,icon,tone] of metrics){const card=document.createElement('div');card.className='metric dashboard-stat tone-'+tone;const top=document.createElement('div');top.className='stat-top';const title=document.createElement('span');title.textContent=label;const symbol=document.createElement('span');symbol.className='stat-symbol';symbol.textContent=icon;symbol.setAttribute('aria-hidden','true');top.append(title,symbol);const number=document.createElement('b');number.textContent=value;card.append(top,number);$('metrics').append(card);}
 }
 async function loadStudents(){say('studentDeleteMsg','');classes=await api('/api/classes');students=await api('/api/students');selected.clear();options();renderStudents();}
-function visibleStudents(){const q=$('search').value.toLowerCase(),c=$('classFilter').value;return students.filter(s=>(!c||s.class===c)&&[s.name,s.nis,s.class].join(' ').toLowerCase().includes(q));}
+function visibleStudents(){const q=$('search').value.trim().toLowerCase(),c=$('classFilter').value;return students.filter(s=>(!c||s.class===c)&&[s.name,s.nis,s.class].join(' ').toLowerCase().includes(q));}
+function selectedVisibleStudents(){return visibleStudents().filter(s=>selected.has(s.id));}
 const pendingStudentDeletes=new Set();
+let bulkDeleting=false,bulkPrinting=false,bulkDeleteTargets=[];
+function canDeleteStudents(){return currentAccount?.role==='admin'&&currentAccount.siteRole==='primary';}
 async function deleteStudent(s){
- if(pendingStudentDeletes.has(s.id))return;
+ if(!canDeleteStudents()||bulkDeleting||bulkPrinting||pendingStudentDeletes.has(s.id))return;
  if(!confirm('Hapus permanen '+s.name+' (NIS '+s.nis+')?\nKartu QR tidak berlaku lagi. Data dengan riwayat presensi atau perpustakaan tidak dapat dihapus.'))return;
  pendingStudentDeletes.add(s.id);renderStudents();say('studentDeleteMsg','Menghapus data…');
  try{
   await api('/api/students/'+s.id,'DELETE',{});
   if(String($('sid').value)===String(s.id))clearForm();
-  students=students.filter(row=>row.id!==s.id);selected.delete(s.id);
+  students=students.filter(row=>row.id!==s.id);selected.delete(s.id);options();
   say('studentDeleteMsg','Data murid berhasil dihapus.');
  }catch(e){say('studentDeleteMsg',e.message);alert(e.message);}
  finally{pendingStudentDeletes.delete(s.id);renderStudents();}
 }
-function renderStudents(){$('studentRows').replaceChildren();const visible=visibleStudents();updateSelection();for(const s of visible){const r=document.createElement('tr');const td=cell(r,'');const cb=document.createElement('input');cb.type='checkbox';cb.className='check';cb.checked=selected.has(s.id);cb.setAttribute('aria-label','Pilih '+s.name);cb.onchange=()=>{if(cb.checked)selected.add(s.id);else selected.delete(s.id);updateSelection();};td.append(cb);cell(r,s.nis);cell(r,s.name);cell(r,s.class);cell(r,s.active?'Aktif':'Tidak aktif');const a=cell(r,'');a.append(button('Edit',()=>editStudent(s)),button('Kartu',()=>openCard(s.id)),button('Ganti QR',async()=>{if(confirm('QR lama tidak akan berlaku. Buat QR pengganti?')){await api('/api/students/'+s.id+'/rotate','POST',{});say('studentMsg','QR baru dibuat. Cetak kartu pengganti.');}}));if(currentAccount?.role==='admin'){const del=button('Hapus',()=>deleteStudent(s));del.className='danger';del.disabled=pendingStudentDeletes.has(s.id);del.setAttribute('aria-label','Hapus '+s.name);a.append(del);}$('studentRows').append(r);}}
-function updateSelection(){const visible=visibleStudents();const n=visible.filter(x=>selected.has(x.id)).length;const all=$('selectAll');all.checked=visible.length>0&&n===visible.length;all.indeterminate=n>0&&n<visible.length;all.disabled=!visible.length;$('selectVisible').disabled=!visible.length;$('clearSelected').disabled=!selected.size;$('bulkPrint').disabled=selected.size<1||selected.size>100;say('selectionCount',selected.size+' murid dipilih · '+n+' dari '+visible.length+' yang tampil. '+(selected.size>100?'Maksimal 100 per proses; kurangi pilihan.':'Maksimal 100 per proses.'));}
-$('selectVisible').onclick=()=>{for(const s of visibleStudents())selected.add(s.id);renderStudents();};$('clearSelected').onclick=()=>{selected.clear();renderStudents();};
+function renderStudents(){
+ $('studentRows').replaceChildren();const visible=visibleStudents();updateSelection();
+ if(!visible.length){const row=document.createElement('tr');const td=cell(row,'Tidak ada murid yang cocok dengan filter.');td.colSpan=6;td.className='muted';$('studentRows').append(row);return;}
+ for(const s of visible){
+  const r=document.createElement('tr'),td=cell(r,''),cb=document.createElement('input');
+  cb.type='checkbox';cb.className='check';cb.checked=selected.has(s.id);cb.disabled=bulkDeleting;cb.setAttribute('aria-label','Pilih '+s.name);
+  cb.onchange=()=>{if(cb.checked)selected.add(s.id);else selected.delete(s.id);updateSelection();};td.append(cb);
+  cell(r,s.nis);cell(r,s.name);cell(r,s.class);cell(r,s.active?'Aktif':'Tidak aktif');const a=cell(r,'');
+  a.append(button('Edit',()=>editStudent(s)),button('Kartu',()=>openCard(s.id)),button('Ganti QR',async()=>{if(confirm('QR lama tidak akan berlaku. Buat QR pengganti?')){await api('/api/students/'+s.id+'/rotate','POST',{});say('studentMsg','QR baru dibuat. Cetak kartu pengganti.');}}));
+  if(canDeleteStudents()){
+   const del=button('Hapus',()=>deleteStudent(s));del.className='danger';del.disabled=bulkDeleting||bulkPrinting||pendingStudentDeletes.has(s.id);del.setAttribute('aria-label','Hapus '+s.name);a.append(del);
+  }
+  $('studentRows').append(r);
+ }
+}
+function updateSelection(){
+ const visible=visibleStudents(),n=visible.filter(x=>selected.has(x.id)).length,hidden=selected.size-n,all=$('selectAll');
+ all.checked=visible.length>0&&n===visible.length;all.indeterminate=n>0&&n<visible.length;
+ all.disabled=bulkDeleting||!visible.length;$('selectVisible').disabled=bulkDeleting||!visible.length;
+ $('clearSelected').disabled=bulkDeleting||!selected.size;
+ $('bulkPrint').disabled=bulkDeleting||bulkPrinting||pendingStudentDeletes.size>0||selected.size<1||selected.size>100;
+ const del=$('bulkDelete');del.hidden=!canDeleteStudents();del.disabled=!canDeleteStudents()||bulkDeleting||bulkPrinting||pendingStudentDeletes.size>0||n<1||n>100;del.textContent='Hapus terpilih ('+n+')';
+ say('studentVisibleCount',visible.length+' dari '+students.length+' murid ditampilkan');
+ say('selectionCount',selected.size+' murid dipilih · '+n+' tampil'+(hidden?' · '+hidden+' di luar filter':'')+'. Maks. 100 per proses.'+(n>100?' Kurangi pilihan untuk menghapus.':'')+(selected.size>100?' Kurangi pilihan untuk mencetak.':''));
+}
+$('selectVisible').onclick=()=>{if(bulkDeleting)return;for(const s of visibleStudents())selected.add(s.id);renderStudents();};
+$('clearSelected').onclick=()=>{if(bulkDeleting)return;selected.clear();renderStudents();};
 $('search').oninput=renderStudents;
+function openBulkDelete(){
+ if(!canDeleteStudents()||bulkDeleting||bulkPrinting||pendingStudentDeletes.size)return;
+ const rows=selectedVisibleStudents();
+ if(!rows.length||rows.length>100)return;
+ bulkDeleteTargets=rows.map(s=>({id:s.id,nis:s.nis,name:s.name,class:s.class}));
+ say('bulkDeleteSummary',rows.length+' murid yang dicentang dan tampil akan dihapus permanen.'+(selected.size>rows.length?' '+(selected.size-rows.length)+' pilihan di luar filter tidak ikut dihapus.':''));
+ $('bulkDeleteList').replaceChildren();
+ for(const s of bulkDeleteTargets){const li=document.createElement('li');li.textContent=s.name+' · NIS '+s.nis+' · '+s.class;$('bulkDeleteList').append(li);}
+ $('bulkDeleteWord').value='';$('bulkDeleteWord').disabled=false;$('bulkDeleteConfirm').disabled=true;$('bulkDeleteCancel').disabled=false;say('bulkDeleteDialogMsg','');
+ $('bulkDeleteDialog').showModal();$('bulkDeleteWord').focus();
+}
+$('bulkDelete').onclick=openBulkDelete;
+$('bulkDeleteWord').oninput=()=>{$('bulkDeleteConfirm').disabled=bulkDeleting||$('bulkDeleteWord').value.toUpperCase()!=='HAPUS';};
+$('bulkDeleteCancel').onclick=()=>{if(!bulkDeleting)$('bulkDeleteDialog').close();};
+$('bulkDeleteDialog').addEventListener('cancel',e=>{if(bulkDeleting)e.preventDefault();});
+$('bulkDeleteDialog').addEventListener('close',()=>{if(!bulkDeleting){bulkDeleteTargets=[];$('bulkDeleteWord').value='';$('bulkDeleteList').replaceChildren();}});
+$('bulkDeleteForm').onsubmit=async e=>{
+ e.preventDefault();
+ if(!canDeleteStudents()||bulkDeleting||pendingStudentDeletes.size||bulkPrinting||!$('bulkDeleteDialog').open||$('bulkDeleteWord').value.toUpperCase()!=='HAPUS'||!bulkDeleteTargets.length||bulkDeleteTargets.length>100)return;
+ const targets=bulkDeleteTargets.map(s=>({...s})),ids=new Set(targets.map(s=>s.id));
+ bulkDeleting=true;$('bulkDeleteConfirm').disabled=true;$('bulkDeleteCancel').disabled=true;$('bulkDeleteWord').disabled=true;
+ say('bulkDeleteDialogMsg','Memproses penghapusan…');renderStudents();
+ try{
+  const result=await api('/api/students/bulk-delete','POST',{rows:targets,confirm:'HAPUS'});
+  if(!result.ok||result.count!==ids.size||!Array.isArray(result.deleted)||result.deleted.length!==ids.size||new Set(result.deleted).size!==ids.size||result.deleted.some(id=>!ids.has(id)))throw Error('Respons penghapusan tidak sesuai. Muat ulang daftar sebelum mencoba kembali.');
+  if(targets.some(s=>String(s.id)===String($('sid').value)))clearForm();
+  students=students.filter(s=>!ids.has(s.id));for(const id of ids)selected.delete(id);options();
+  say('studentDeleteMsg',ids.size+' murid berhasil dihapus. Kartu QR lama tidak berlaku.');
+ }catch(e){say('studentDeleteMsg',e.message+'\nPeriksa daftar sebelum mengulangi penghapusan.');}
+ finally{
+  bulkDeleting=false;bulkDeleteTargets=[];$('bulkDeleteDialog').close();$('bulkDeleteWord').disabled=false;$('bulkDeleteCancel').disabled=false;
+  renderStudents();$('studentDeleteMsg').focus();
+ }
+};
 function editStudent(s){$('studentPhoto').value='';$('removePhoto').checked=false;for(const k of ['name','nis','nisn','class'])$(k).value=s[k];$('sid').value=s.id;$('active').value=String(!!s.active);$('name').focus();}
 function clearForm(){$('studentForm').reset();$('sid').value='';$('active').value='true';}
 $('reset').onclick=()=>{clearForm();say('studentMsg','');};
@@ -186,8 +247,8 @@ function toggleTimes(){const present=$('correctionStatus').value==='Hadir';show(
 function openCorrection(s,day){correctionTarget={id:s.id,day};say('correctionIdentity',s.name+' · '+s.class+' · '+day);$('correctionStatus').value=s.absence||(s.arrival?'Hadir':'Belum tercatat');$('correctionArrival').value=s.arrival||'';$('correctionDeparture').value=s.departure||'';$('correctionReason').value='';say('correctionMsg','');toggleTimes();$('correctionDialog').showModal();}
 $('correctionStatus').onchange=toggleTimes;$('closeCorrection').onclick=()=>$('correctionDialog').close();$('correctionForm').onsubmit=async e=>{e.preventDefault();const status=$('correctionStatus').value;if(!correctionTarget||!confirm('Simpan koreksi ini beserta alasan ke riwayat?'))return;const b={...correctionTarget,status,reason:$('correctionReason').value,arrival:status==='Hadir'?$('correctionArrival').value:'',departure:status==='Hadir'?$('correctionDeparture').value:''};$('saveCorrection').disabled=true;try{await api('/api/attendance-correction','PUT',b);$('correctionDialog').close();try{await loadReport();globalMsg('Koreksi berhasil disimpan.');}catch(e){globalMsg('Koreksi tersimpan, tetapi laporan gagal dimuat: '+e.message);}}catch(e){say('correctionMsg',e.message);}finally{$('saveCorrection').disabled=false;}};
 function putImage(id,src,fallback){const el=$(id);el.replaceChildren();if(src){const img=document.createElement('img');img.src=src;img.alt='';el.append(img);}else el.textContent=fallback;}
-function options(){for(const [id,empty] of [['class','Pilih rombel'],['classFilter','Semua rombel']]){const el=$(id),old=el.value;el.replaceChildren(new Option(empty,''),...classes.map(c=>new Option(c.name,c.name)));if([...el.options].some(o=>o.value===old))el.value=old;}}
-$('classFilter').onchange=renderStudents;$('selectAll').onchange=()=>{for(const s of visibleStudents())if($('selectAll').checked)selected.add(s.id);else selected.delete(s.id);renderStudents();};
+function options(){const counts=new Map();for(const s of students)counts.set(s.class,(counts.get(s.class)||0)+1);for(const [id,empty] of [['class','Pilih rombel'],['classFilter','Semua kelas / rombel']]){const el=$(id),old=el.value;el.replaceChildren(new Option(empty,''),...classes.map(c=>new Option(id==='classFilter'?c.name+' ('+(counts.get(c.name)||0)+')':c.name,c.name)));if([...el.options].some(o=>o.value===old))el.value=old;}}
+$('classFilter').onchange=renderStudents;$('selectAll').onchange=()=>{if(bulkDeleting)return;for(const s of visibleStudents())if($('selectAll').checked)selected.add(s.id);else selected.delete(s.id);renderStudents();};
 async function loadClasses(){classes=await api('/api/classes');$('classRows').replaceChildren();for(const c of classes){const tr=document.createElement('tr');cell(tr,c.name);cell(tr,c.count);const a=cell(tr,'');const act=(label,fn)=>{const b=button(label,async()=>{try{await fn();await loadClasses();say('classMsg','Perubahan disimpan.');}catch(e){say('classMsg',e.message);}});a.append(b);};act('Edit',async()=>{const name=prompt('Nama rombel baru',c.name);if(name===null)return;await api('/api/classes','PUT',{old:c.name,name});});act('Hapus',async()=>{if(!confirm('Hapus rombel kosong ini?'))return;await api('/api/classes','DELETE',{old:c.name});});$('classRows').append(tr);}}
 $('classForm').onsubmit=async e=>{e.preventDefault();try{await api('/api/classes','POST',{name:$('className').value});$('classForm').reset();await loadClasses();say('classMsg','Rombel ditambahkan.');}catch(e){say('classMsg',e.message);}};
 async function resizedImage(file,max){if(!['image/png','image/jpeg'].includes(file.type)||file.size>10000000)throw Error('Pilih PNG/JPEG maksimal 10 MB.');const url=URL.createObjectURL(file);try{const img=new Image();img.src=url;await img.decode();const ratio=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.naturalWidth*ratio));canvas.height=Math.max(1,Math.round(img.naturalHeight*ratio));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);let data=canvas.toDataURL('image/png');if(data.length>90000){const ctx=canvas.getContext('2d');ctx.globalCompositeOperation='destination-over';ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);data=canvas.toDataURL('image/jpeg',.7);for(let quality=.6;data.length>90000&&quality>=.2;quality-=.1)data=canvas.toDataURL('image/jpeg',quality);}if(data.length>90000)throw Error('Gambar terlalu besar.');return data;}finally{URL.revokeObjectURL(url);}}
@@ -197,7 +258,7 @@ $('settingsForm').onsubmit=async e=>{e.preventDefault();try{const b={};for(const
 function parseCsv(text){text=text.replace(/^\uFEFF/,'');const head=text.split(/\r?\n/)[0],sep=head.includes(';')&&!head.includes(',')?';':',';let rows=[],row=[],field='',quoted=false;for(let i=0;i<text.length;i++){const ch=text[i];if(quoted){if(ch==='"'&&text[i+1]==='"'){field+='"';i++;}else if(ch==='"')quoted=false;else field+=ch;}else if(ch==='"'&&field==='')quoted=true;else if(ch===sep){row.push(field);field='';}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&text[i+1]==='\n')i++;row.push(field);if(row.some(v=>v.trim()))rows.push(row);row=[];field='';}else field+=ch;}if(quoted)throw Error('CSV memiliki kutip yang belum ditutup.');row.push(field);if(row.some(v=>v.trim()))rows.push(row);return rows;}
 $('templateCsv').href='data:text/csv;charset=utf-8,'+encodeURIComponent('nis,nisn,nama,kelas\r\n000004,,Murid Contoh D,X A\r\n');
 $('importBtn').onclick=async()=>{try{const f=$('importFile').files[0];if(!f||f.size>1000000)throw Error('Pilih CSV maksimal 1 MB.');const data=parseCsv(await f.text());const h=(data.shift()||[]).map(v=>v.trim().toLowerCase());if(!['nis','nama','kelas'].every(k=>h.includes(k))||new Set(h).size!==h.length)throw Error('Kolom wajib: nis, nama, kelas; nisn opsional; header tidak boleh duplikat.');if(!data.length||data.length>1000||data.some(r=>r.length!==h.length))throw Error('Impor 1–1000 baris; jumlah kolom harus konsisten.');const rows=data.map(r=>({nis:r[h.indexOf('nis')],nisn:r[h.indexOf('nisn')],name:r[h.indexOf('nama')],class:r[h.indexOf('kelas')]}));if(!confirm('Impor '+rows.length+' baris? NIS lama dilewati.'))return;const result=await batchImport('/api/import',rows);await loadStudents();say('importResult','Berhasil: '+result.inserted+' | NIS dilewati: '+result.skipped+' | Kesalahan: '+result.errors.length+'\n'+result.errors.map(e=>'Baris data '+e.row+': '+e.message).join('\n'));}catch(e){say('importResult',e.message);}};
-$('bulkPrint').onclick=async()=>{const ids=students.filter(s=>selected.has(s.id)).map(s=>s.id);if(!ids.length||ids.length>100){say('studentMsg','Pilih 1–100 murid.');return;}const btn=$('bulkPrint');btn.disabled=true;btn.textContent='Menyiapkan kartu…';try{const snapshots=[];for(let i=0;i<ids.length;i++){const s=await api('/api/students/'+ids[i]+'/card');if(!s.qr)throw Error('QR belum tersedia. Jalankan npm install.');snapshots.push(snapshotCard(s));btn.textContent='Menyiapkan '+(i+1)+'/'+ids.length+'…';}cardSnapshots=snapshots;$('cardLayout').value='pair';layoutCards();show('printArea',false);show('bulkArea',true);show('codeArea',false);$('print').disabled=false;say('cardWarning','Periksa nama, QR dan susunan kartu. Pilih format cetak di bawah.');$('cardDialog').showModal();}catch(e){say('studentMsg',e.message);}finally{btn.textContent='Pratinjau cetak A4';updateSelection();}};
+$('bulkPrint').onclick=async()=>{if(bulkPrinting||bulkDeleting||pendingStudentDeletes.size)return;const ids=students.filter(s=>selected.has(s.id)).map(s=>s.id);if(!ids.length||ids.length>100){say('studentMsg','Pilih 1–100 murid.');return;}const btn=$('bulkPrint');bulkPrinting=true;renderStudents();btn.textContent='Menyiapkan kartu…';try{const snapshots=[];for(let i=0;i<ids.length;i++){const s=await api('/api/students/'+ids[i]+'/card');if(!s.qr)throw Error('QR belum tersedia. Jalankan npm install.');snapshots.push(snapshotCard(s));btn.textContent='Menyiapkan '+(i+1)+'/'+ids.length+'…';}cardSnapshots=snapshots;$('cardLayout').value='pair';layoutCards();show('printArea',false);show('bulkArea',true);show('codeArea',false);$('print').disabled=false;say('cardWarning','Periksa nama, QR dan susunan kartu. Pilih format cetak di bawah.');$('cardDialog').showModal();}catch(e){say('studentMsg',e.message);}finally{bulkPrinting=false;btn.textContent='Pratinjau cetak A4';renderStudents();}};
 
 // Tahap 4: seluruh tampilan rekap menggunakan respons backend yang sama dengan ekspor.
 let recapData=null,recapRoster=[],recapToday='',recapQuery='',recapRequest=0;
