@@ -859,6 +859,50 @@ async function route(req, res, db, mfaKey, siteRole = 'standby', mode = 'accepta
         id: Number(r.lastInsertRowid)
       });
     }
+    // Bulk delete only explicitly reviewed rows; all-or-nothing, with the same history protection as individual removal.
+    if (p === '/api/students/bulk-delete' && m === 'POST') {
+      if (actor.role !== 'admin') return err(res, 403, 'Hanya administrator yang dapat menghapus murid.');
+      const b = await read(req);
+      if (b.confirm !== 'HAPUS' || !Array.isArray(b.rows) || b.rows.length < 1 || b.rows.length > 100 ||
+          b.rows.some(r => !r || typeof r !== 'object' || !Number.isInteger(r.id) || r.id < 1 || r.id > 2147483647 ||
+            typeof r.nis !== 'string' || !r.nis || r.nis.length > 30 ||
+            typeof r.name !== 'string' || !r.name || r.name.length > 100 ||
+            typeof r.class !== 'string' || !r.class || r.class.length > 40))
+        return err(res, 400, 'Pilih 1–100 murid dan konfirmasi penghapusan yang valid.');
+      const ids = b.rows.map(r => r.id);
+      if (new Set(ids).size !== ids.length) return err(res, 400, 'Pilihan murid tidak boleh ganda.');
+      const marks = ids.map(() => '?').join(',');
+      const noHistory = 'NOT EXISTS (SELECT 1 FROM attendance WHERE student_id=s.id) AND NOT EXISTS (SELECT 1 FROM attendance_absence WHERE student_id=s.id) AND NOT EXISTS (SELECT 1 FROM attendance_audit WHERE student_id=s.id) AND NOT EXISTS (SELECT 1 FROM library_loans WHERE student_id=s.id)';
+      const actual = await db.prepare(`SELECT s.id,s.nis,s.name,s.class,(${noHistory}) AS removable
+        FROM students s WHERE s.id IN (${marks}) ORDER BY s.id FOR UPDATE OF s`).all(...ids);
+      const byId = new Map(actual.map(r => [r.id,r]));
+      const blocked = [];
+      for (const r of b.rows) {
+        const x = byId.get(r.id);
+        const label = r.name + ' (NIS ' + r.nis + ', ' + r.class + ')';
+        if (!x || x.nis !== r.nis || x.name !== r.name || x.class !== r.class) {
+          blocked.push(label + ': data sudah berubah atau tidak ditemukan; muat ulang daftar.');
+        } else if (!x.removable) blocked.push(label + ': memiliki riwayat; gunakan Edit → Status Tidak aktif.');
+      }
+      if (blocked.length) return err(res, 409, 'Tidak ada murid yang dihapus. Periksa pilihan:\n' + blocked.join('\n'));
+      await db.exec('BEGIN');
+      try {
+        const deleted = await db.prepare(`DELETE FROM students AS s WHERE s.id IN (${marks}) AND ${noHistory} RETURNING id`).all(...ids);
+        if (deleted.length !== ids.length) {
+          await db.exec('ROLLBACK');
+          return err(res, 409, 'Tidak ada murid yang dihapus. Data atau riwayat berubah; muat ulang daftar dan periksa pilihan.');
+        }
+        const at = new Date().toISOString();
+        await db.prepare('INSERT INTO account_audit(actor,action,target,at) VALUES ' + ids.map(() => '(?,?,?,?)').join(','))
+          .run(...ids.flatMap(id => [actor.login,'Hapus murid tanpa riwayat','ID murid ' + id,at]));
+        await db.exec('COMMIT');
+        return json(res, 200, {ok:true, deleted:ids, count:ids.length});
+      } catch (e) {
+        await db.exec('ROLLBACK');
+        if (e.code === '23503') return err(res, 409, 'Tidak ada murid yang dihapus. Ada riwayat terkait; gunakan Edit → Status Tidak aktif.');
+        throw e;
+      }
+    }
     let match = p.match(/^\/api\/students\/(\d+)(?:\/(card|rotate))?$/);
     if (match) {
       const id = Number(match[1]);
