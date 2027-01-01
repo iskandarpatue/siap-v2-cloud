@@ -81,7 +81,7 @@ async function route(req, res, db, mfaKey, siteRole = 'standby', mode = 'accepta
     if (actor.must_change) return false;
     if (actor.role === 'library') return m === 'GET' && ['/api/library/books', '/api/library/loans', '/api/library/export'].includes(p) || m === 'GET' && /^\/api\/library\/books\/\d+\/qr$/.test(p) || m === 'POST' && ['/api/library/books', '/api/library/import', '/api/library/member', '/api/library/borrow', '/api/library/return'].includes(p) || m === 'PUT' && /^\/api\/library\/books\/\d+$/.test(p);
     if (actor.role === 'attendance') return p === '/api/scan' && m === 'POST';
-    if (['principal', 'teacher'].includes(actor.role)) return m === 'GET' && ['/api/report', '/api/export', '/api/recap', '/api/recap-export', '/api/students', '/api/attendance-audit'].includes(p);
+    if (['principal', 'teacher'].includes(actor.role)) return m === 'GET' && ['/api/report', '/api/export', '/api/recap', '/api/recap-export', '/api/students', '/api/attendance-audit', '/api/attendance-calendar'].includes(p);
     return false;
   }
   const scoped = (actor, rows) => actor.role === 'teacher' ? rows.filter(r => r.class === actor.class_name) : rows;
@@ -1029,6 +1029,53 @@ async function route(req, res, db, mfaKey, siteRole = 'standby', mode = 'accepta
           departure: time
         }, rule).departure_status
       });
+    }
+    // One class/month, read-only. Use current roster and actual recorded statuses.
+    // Never fetch another teacher's class or infer absence from missing records.
+    if (p === '/api/attendance-calendar' && m === 'GET') {
+      const now = today(), month = u.searchParams.get('month') || now.slice(0, 7), daysMode = u.searchParams.get('days') || 'all';
+      let cl = u.searchParams.get('class') || '';
+      if (!/^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(month) || month > now.slice(0,7) || !['all','weekdays'].includes(daysMode) || cl.length > 40)
+        return err(res, 400, 'Bulan atau filter kalender tidak valid.');
+      if (actor.role === 'teacher') {
+        if (!actor.class_name || (cl && cl !== actor.class_name)) return err(res, 403, 'Rombel di luar hak akses.');
+      }
+      if (!cl) {
+        const classes = actor.role === 'teacher' ? [actor.class_name] : (await db.prepare('SELECT name FROM classes ORDER BY name').all()).map(r=>r.name);
+        return json(res, 200, {today:now, month, classes});
+      }
+      if (!(await db.prepare('SELECT name FROM classes WHERE name=?').get(cl))) return err(res, 404, 'Rombel tidak ditemukan.');
+      const start = month+'-01';
+      const last = new Date(Date.UTC(Number(month.slice(0,4)), Number(month.slice(5,7)), 0)).toISOString().slice(0,10);
+      const end = last < now ? last : now;
+      const dates=[];
+      for(let time=Date.parse(start);time<=Date.parse(last);time+=86400000){
+        const d=new Date(time),day=d.toISOString().slice(0,10),weekend=d.getUTCDay()===0||d.getUTCDay()===6;
+        dates.push({day, counted:day<=now&&(daysMode==='all'||!weekend)});
+      }
+      const roster = await db.prepare(`SELECT s.id,s.nis,s.name,s.active FROM students s
+        WHERE s.class=? AND (s.active=1 OR EXISTS(SELECT 1 FROM attendance a WHERE a.student_id=s.id AND a.day>=? AND a.day<=?)
+        OR EXISTS(SELECT 1 FROM attendance_absence b WHERE b.student_id=s.id AND b.day>=? AND b.day<=?))
+        ORDER BY s.name,s.id LIMIT 301`).all(cl,start,end,start,end);
+      if(roster.length>300)return err(res,409,'Kalender dibatasi 300 murid per rombel.');
+      const attendance = await db.prepare('SELECT a.student_id,a.day,a.arrival FROM attendance a JOIN students s ON s.id=a.student_id WHERE s.class=? AND a.day>=? AND a.day<=?').all(cl,start,end);
+      const absence = await db.prepare('SELECT a.student_id,a.day,a.status FROM attendance_absence a JOIN students s ON s.id=a.student_id WHERE s.class=? AND a.day>=? AND a.day<=?').all(cl,start,end);
+      const at=new Map(attendance.map(r=>[r.student_id+'|'+r.day,r.arrival]));
+      const ab=new Map(absence.map(r=>[r.student_id+'|'+r.day,r.status]));
+      const rows=[];
+      for(const s of roster){
+        const totals={H:0,S:0,I:0,A:0,U:0}, cells=dates.map(d=>{
+          if(!d.counted)return null;
+          const key=s.id+'|'+d.day, a=at.get(key), b=ab.get(key);
+          if(!s.active&&!a&&!b)return null;
+          // Match recap's precedence: a recorded arrival is present.
+          const status=a?'H':b==='Sakit'?'S':b==='Izin'?'I':b==='Alpa'?'A':'U';
+          totals[status]++;
+          return status;
+        });
+        if(s.active||cells.some(x=>x!==null))rows.push({nis:s.nis,name:s.name,active:!!s.active,cells,totals});
+      }
+      return json(res, 200, {today:now,month,className:cl,daysMode,dates,rows});
     }
     if ((p === '/api/recap' || p === '/api/recap-export') && m === 'GET') {
       const q = recapParams(u);

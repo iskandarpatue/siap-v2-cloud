@@ -74,6 +74,33 @@ test('End-to-end SIAP V2 with real embedded PostgreSQL, stateless handler recrea
  const uc=cookie(await login(user,pw,mfa.totp(userSeed,us)));
  const scoped=await ok('GET','/api/students',null,uc);assert.equal(scoped.length,1);assert.equal(scoped[0].class,'X A');assert(!('token' in scoped[0]));
  assert.equal((await req('GET','/api/students/'+a.id+'/card',null,uc)).status,403);
+ // Calendar is one class/month, read-only, actual recorded attendance only.
+ await pg.query("INSERT INTO siap_v2.attendance(student_id,day,arrival,departure) VALUES($1,'2024-02-01','07:00:00',NULL)",[a.id]);
+ await pg.query("INSERT INTO siap_v2.attendance_absence(student_id,day,status) VALUES($1,'2024-02-02','Sakit'),($1,'2024-02-03','Izin'),($1,'2024-02-05','Alpa')",[a.id]);
+ const calendarPath='/api/attendance-calendar?month=2024-02&class=X%20A';
+ assert.equal((await req('GET',calendarPath)).status,401);
+ const beforeCalendar=(await pg.query('SELECT (SELECT count(*)::int FROM siap_v2.attendance) AS a,(SELECT count(*)::int FROM siap_v2.attendance_absence) AS b')).rows;
+ const adminCalendar=await ok('GET',calendarPath,null,ac);
+ assert.equal(adminCalendar.dates.length,29);assert.equal(adminCalendar.rows.length,1);assert.equal(adminCalendar.rows[0].nis,'00001');
+ assert.deepEqual(adminCalendar.rows[0].cells.slice(0,6),['H','S','I','U','A','U']);
+ assert.deepEqual(adminCalendar.rows[0].totals,{H:1,S:1,I:1,A:1,U:25});
+ assert(!('token' in adminCalendar.rows[0]));assert(!('id' in adminCalendar.rows[0]));
+ assert.deepEqual(await ok('GET',calendarPath,null,uc),adminCalendar);
+ const teacherClasses=await ok('GET','/api/attendance-calendar?month=2024-02',null,uc);
+ assert.deepEqual(teacherClasses.classes,['X A']);assert(!('rows' in teacherClasses));
+ assert.equal((await req('GET','/api/attendance-calendar?month=2024-02&class=X%20B',null,uc)).status,403);
+ assert.equal((await req('GET','/api/attendance-calendar?month=2099-12&class=X%20A',null,ac)).status,400);
+ assert.equal((await req('GET','/api/attendance-calendar?month=2024-13&class=X%20A',null,ac)).status,400);
+ assert.equal((await req('GET',calendarPath+'&days=invalid',null,ac)).status,400);
+ const weekdays=await ok('GET',calendarPath+'&days=weekdays',null,uc);
+ assert.equal(weekdays.dates[2].counted,false);assert.equal(weekdays.rows[0].cells[2],null);assert.equal(weekdays.rows[0].totals.I,0);
+ const current=(await ok('GET','/api/me',null,ac)).day;
+ const curCal=await ok('GET','/api/attendance-calendar?month='+current.slice(0,7)+'&class=X%20A',null,ac);
+ for(let i=0;i<curCal.dates.length;i++)if(curCal.dates[i].day>current){assert.equal(curCal.dates[i].counted,false);assert.equal(curCal.rows[0].cells[i],null);}
+ const recapCal=await ok('GET','/api/recap?start=2024-02-01&end=2024-02-29&class=X%20A',null,uc);
+ assert.equal(recapCal.total.present,adminCalendar.rows[0].totals.H);assert.equal(recapCal.total.unrecorded,adminCalendar.rows[0].totals.U);
+ assert.deepEqual((await pg.query('SELECT (SELECT count(*)::int FROM siap_v2.attendance) AS a,(SELECT count(*)::int FROM siap_v2.attendance_absence) AS b')).rows,beforeCalendar);
+
  // A new student can be removed, but only by an administrator with a valid same-origin session.
  const createStudent=async(n)=>ok('POST','/api/students',{nis:'DEL-'+n,name:'Fiktif Hapus '+n,class:'X B'},ac,201);
  const unused=await createStudent('unused'), unusedUrl='/api/students/'+unused.id;
@@ -114,6 +141,10 @@ test('End-to-end SIAP V2 with real embedded PostgreSQL, stateless handler recrea
  await ok('PUT','/api/students/'+attended.id,{name:'Fiktif Hapus attendance',nis:'DEL-attendance',class:'X B',active:false},ac);
  assert.equal((await ok('GET','/api/students',null,ac)).find(x=>x.id===attended.id).active,0);
  assert.equal((await pg.query('SELECT count(*)::int AS n FROM siap_v2.attendance WHERE student_id=$1',[attended.id])).rows[0].n,1);
+ const pastInactive=await ok('GET','/api/attendance-calendar?month='+day.slice(0,7)+'&class=X%20B',null,ac);
+ const inactiveRow=pastInactive.rows.find(r=>r.nis==='DEL-attendance');
+ assert.equal(inactiveRow.active,false);assert.equal(inactiveRow.totals.H,1);assert.equal(inactiveRow.totals.U,0);
+ 
 
  assert.equal((await req('GET','/api/recap?class=X%20B',null,uc)).status,403);
  for(const endpoint of ['/api/users','/api/library/books','/api/backup-status'])assert.equal((await req('GET',endpoint,null,uc)).status,403);

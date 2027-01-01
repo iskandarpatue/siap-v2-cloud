@@ -1,0 +1,236 @@
+/* SIAP workspace upgrade. All new layout changes are for screen only. */
+@media screen {
+  .login {padding:28px}
+  .login-shell {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.92fr);width:min(1060px,100%);min-height:620px;overflow:hidden;border-radius:26px;box-shadow:0 24px 84px var(--shadow);background:var(--surface);border:1px solid var(--line)}
+  .login-identity {position:relative;display:flex;align-items:center;overflow:hidden;background:linear-gradient(145deg,var(--navy),var(--header-end));color:#fff;padding:clamp(27px,5vw,64px)}
+  .login-identity::before,.login-identity::after {content:"";position:absolute;pointer-events:none;border-radius:50%;border:1px solid #ffffff2c;width:650px;height:650px}
+  .login-identity::before {left:-400px;top:-460px;box-shadow:0 0 0 42px #ffffff0c,0 0 0 90px #ffffff09}
+  .login-identity::after {right:-430px;bottom:-420px;box-shadow:0 0 0 46px #ffffff0a,0 0 0 94px #ffffff0a}
+  .login-identity-content {position:relative;z-index:1;min-width:0}
+  .siap-mark {display:grid;place-items:center;width:66px;height:66px;border-radius:19px;color:var(--navy);background:#fff;font-size:44px;font-weight:800;letter-spacing:-5px;padding-right:5px;margin:0 0 28px;box-shadow:0 10px 28px #0002}
+  .login-identity h2 {font-size:clamp(48px,6vw,88px);line-height:.95;letter-spacing:-4px;margin:0 0 18px}
+  .login-identity strong {display:block;font-size:clamp(18px,2vw,25px);line-height:1.25;margin-bottom:10px}
+  .login-identity p {color:#f0f5fb;font-size:16px;line-height:1.5;max-width:330px;margin-bottom:25px}
+  .login-modules {display:flex;gap:8px;flex-wrap:wrap}
+  .login-modules span {border:1px solid #ffffff6b;border-radius:100px;padding:7px 11px;font-size:12px;color:#fff}
+  .login-shell .loginbox {width:100%;max-width:none;border:0;box-shadow:none;border-radius:0;align-self:center;padding:clamp(26px,4vw,54px)}
+  .login-shell .loginbox h1 {font-size:clamp(25px,3vw,34px);letter-spacing:-.9px;margin:20px 0 8px}
+  .login-shell #loginEdition {line-height:1.4}
+  .login-shell #loginButton {font-weight:700;padding:13px 15px;margin-top:3px}
+  .login-shell #openActivation {font-size:13px;padding:11px}
+  /* Light top bar + floating deep-colored navigation distinct from a flat admin template. */
+  .workspace-header {position:sticky;top:0;z-index:5;min-height:78px;background:var(--surface);color:var(--text);border-bottom:1px solid var(--line);padding:13px 24px;box-shadow:0 3px 18px var(--shadow)}
+  .workspace-brand {display:flex;align-items:center;gap:14px;min-width:0}
+  .workspace-brand-copy {min-width:0}
+  .workspace-header h1 {font-size:25px;line-height:1.15;color:var(--head);margin:4px 0}
+  .workspace-header h1 small {font-size:12px;color:var(--muted);font-weight:600}
+  .workspace-header .eyebrow {font-size:10px;letter-spacing:1px;color:var(--muted);line-height:1.2}
+  .workspace-header .secondary {background:var(--secondary);color:var(--secondary-text)}
+  .workspace-header .nav-toggle {width:43px;height:43px;padding:0;flex:none;font-size:21px;line-height:1}
+  .workspace-header #logout {background:var(--blue);color:white}
+  #app .layout {grid-template-columns:252px minmax(0,1fr);gap:16px;padding:16px;min-height:calc(100vh - 84px);align-items:start}
+  #siapNav {position:sticky;top:96px;max-height:calc(100vh - 112px);overflow:auto;display:flex;flex-direction:column;gap:14px;align-self:start;padding:16px 12px;border:0;border-radius:18px;background:linear-gradient(150deg,var(--navy),var(--header-end));color:#fff;box-shadow:0 8px 24px var(--shadow)}
+  .nav-group {display:flex;flex-direction:column;gap:5px;min-width:0}
+  .nav-group-label {font-size:11px;font-weight:700;color:#e2ebf2;text-transform:uppercase;letter-spacing:.8px;margin:5px 10px 1px}
+  #siapNav button[data-tab] {color:#fff;display:flex;gap:10px;align-items:center;text-align:left;font-size:13px;line-height:1.25;padding:10px;border-radius:10px;background:transparent;width:100%;white-space:normal;min-width:0}
+  #siapNav button[data-tab]:hover {background:#ffffff16;filter:none}
+  #siapNav button[data-tab].selected {background:var(--surface);color:var(--head);box-shadow:0 2px 12px #00000022;font-weight:700}
+  #siapNav button[data-tab]:focus-visible {outline:2px solid #fff;outline-offset:2px}
+  .nav-symbol {width:29px;height:29px;border-radius:8px;display:grid;place-items:center;flex:none;background:#ffffff1c;color:inherit;font-size:17px;line-height:1}
+  #siapNav button.selected .nav-symbol {background:var(--secondary);color:var(--secondary-text)}
+  .nav-name {overflow-wrap:anywhere}
+  #app.nav-collapsed .layout {grid-template-columns:74px minmax(0,1fr)}
+  #app.nav-collapsed #siapNav {padding:12px 8px;gap:10px}
+  #app.nav-collapsed #siapNav .nav-name,#app.nav-collapsed #siapNav .nav-group-label {display:none}
+  #app.nav-collapsed #siapNav button[data-tab] {justify-content:center;padding:8px}
+  #app main {padding:0;width:100%;min-width:0;max-width:1500px}
+  #app main .panel {min-width:0}
+  #app main .scroll {max-width:100%;min-width:0}
+  #app main #classes {overflow-x:auto}
+  #app main .panel input,#app main .panel select {max-width:100%}
+  #app main table tbody tr:nth-child(even) {background:var(--surface-alt)}
+  #app main table tbody tr:hover {background:var(--secondary)}
+  #app main table td {vertical-align:middle}
+  /* Dashboard uses actual attendance metrics rather than invented records. */
+  .dashboard-panel {background:transparent;border:0;padding:8px 0;box-shadow:none}
+  .dashboard-heading {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin:0 0 18px}
+  .dashboard-heading h2 {font-size:clamp(22px,3vw,31px);margin:0 0 6px}
+  .dashboard-heading .muted {margin:0}
+  .dashboard-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:14px;margin:0 0 12px}
+  .dashboard-stat {--tone:#2c618d;--tint:#e2edf6;position:relative;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--tone);border-radius:15px;padding:16px;min-height:115px;box-shadow:0 6px 22px var(--shadow)}
+  .dashboard-stat.tone-green {--tone:#18805a;--tint:#e0f2e8}.dashboard-stat.tone-violet {--tone:#7651ab;--tint:#eee6f8}.dashboard-stat.tone-amber {--tone:#a66911;--tint:#f8ecd3}.dashboard-stat.tone-red {--tone:#b83d49;--tint:#fae3e6}.dashboard-stat.tone-neutral {--tone:#697a8e;--tint:#e9edf2}
+  .stat-top {display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .stat-top>span:first-child {font-weight:600;color:var(--muted);font-size:13px}
+  .dashboard-stat .stat-symbol {font-size:19px;background:var(--tint);color:var(--tone);border-radius:10px;width:36px;height:36px;display:grid;place-items:center;flex:none;font-weight:700}
+  .dashboard-stat>b {color:var(--text);font-size:37px;line-height:1.12;margin:13px 0 0;font-variant-numeric:tabular-nums}
+  .dashboard-note {line-height:1.4;margin:14px 0 22px}
+  .dashboard-quick {padding:20px;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 22px var(--shadow)}
+  .dashboard-quick h3 {font-size:16px;margin:0 0 14px;color:var(--head)}
+  .dashboard-links {display:flex;gap:8px;flex-wrap:wrap}
+  .dashboard-links button {display:flex;align-items:center;gap:9px;background:var(--secondary);color:var(--secondary-text);padding:12px 13px;font-size:13px;text-align:left}
+  .dashboard-links button span {font-size:18px;line-height:1}
+  /* Calendar: horizontally scrollable table; keep the student name visible. */
+  .calendar-panel {background:var(--surface-alt);border-radius:13px;padding:14px;margin:18px 0 24px}
+  .calendar-panel summary {color:var(--head);font-size:16px;line-height:1.35}
+  .calendar-controls {display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:14px 0}
+  .calendar-controls label {min-width:138px;max-width:240px}
+  .calendar-controls button {align-self:end}
+  .calendar-heading {display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0 12px}
+  .calendar-heading h3 {margin:0 0 5px;color:var(--head);font-size:17px}
+  .calendar-heading p {margin:0}
+  .calendar-legend {display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+  .calendar-legend>span {display:inline-flex;align-items:center;gap:5px}
+  .calendar-legend b,.calendar-table td>span {display:inline-grid;place-items:center;min-width:24px;height:24px;border-radius:6px;font-size:12px;font-weight:bold}
+  .cal-h {background:#def1e5;color:#135b35}.cal-s {background:#deedf9;color:#164e80}.cal-i {background:#f8ecd4;color:#75500d}.cal-a {background:#f8e1e5;color:#972b38}.cal-u {background:var(--secondary);color:var(--secondary-text)}.cal-n {color:var(--muted)}
+  .calendar-scroll {border:1px solid var(--line);border-radius:10px;max-height:520px;overflow:auto;background:var(--surface);scrollbar-color:var(--input-border) var(--surface-alt)}
+  .calendar-table {border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:12px}
+  .calendar-table th,.calendar-table td {padding:6px 5px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap;min-width:34px}
+  .calendar-table thead th {position:sticky;top:0;z-index:1;background:var(--surface-alt)}
+  .calendar-table th:first-child,.calendar-table td:first-child {position:sticky;left:0;z-index:2;text-align:left;min-width:150px;max-width:200px;white-space:normal;overflow-wrap:anywhere;background:var(--surface);box-shadow:1px 0 0 var(--line)}
+  .calendar-table thead th:first-child {z-index:3;background:var(--surface-alt)}
+  .calendar-table td:nth-child(2),.calendar-table th:nth-child(2) {text-align:left;padding-left:8px;padding-right:8px}
+  .calendar-table .calendar-day {font-size:12px;padding:6px 5px;min-width:27px;border-radius:6px;background:var(--secondary);color:var(--secondary-text)}
+  .calendar-table .cal-excluded {color:var(--muted)}
+  .calendar-table .cal-total {font-weight:700;background:var(--surface-alt);border-left:1px solid var(--line)}
+  #reportDailyAnchor {scroll-margin-top:105px}
+  @media(max-width:800px) {
+    .login-shell {grid-template-columns:1fr;min-height:0;max-width:490px;border-radius:20px}
+    .login {padding:14px}
+    .login-identity {padding:25px 24px}
+    .login-identity-content {display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-items:center}
+    .login-identity .siap-mark {grid-column:1;grid-row:1/3;width:47px;height:47px;border-radius:13px;font-size:31px;margin:0;padding-right:3px}
+    .login-identity h2 {grid-column:2;font-size:36px;margin:0 0 4px;letter-spacing:-1.5px}
+    .login-identity strong {grid-column:2;margin:0;font-size:15px}
+    .login-identity p,.login-modules {display:none}
+    .login-shell .loginbox {padding:22px 24px}
+    .workspace-header {position:relative;padding:12px 14px;gap:10px;min-height:0}
+    .workspace-brand {gap:9px}
+    .workspace-header h1 {font-size:22px}
+    .workspace-header h1 small {font-size:11px}
+    .workspace-header .header-account {max-width:100%;flex:1 1 100%;display:flex;align-items:center;justify-content:space-between;gap:9px}
+    #app .layout,#app.nav-collapsed .layout {grid-template-columns:minmax(0,1fr);padding:12px;gap:12px}
+    #siapNav,#app.nav-collapsed #siapNav {position:static;max-height:none;padding:12px;gap:12px}
+    #app.nav-collapsed #siapNav {display:none}
+    #siapNav .nav-group {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+    #siapNav .nav-group-label {grid-column:1/-1}
+    #siapNav button[data-tab] {padding:7px;font-size:12px}
+    .dashboard-metrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+    .dashboard-stat {min-height:94px;padding:11px}
+    .dashboard-stat>b {font-size:29px;margin-top:8px}
+    .stat-top>span:first-child {font-size:12px}
+    .dashboard-stat .stat-symbol {width:29px;height:29px;font-size:16px}
+    .dashboard-quick {padding:14px}
+    .calendar-controls label {min-width:0;flex:1 1 135px}
+    .calendar-scroll {max-height:65vh}
+    .calendar-table th:first-child,.calendar-table td:first-child {max-width:135px;min-width:112px}
+  }
+  @media(max-width:360px) {
+    .login-shell .loginbox {padding:18px}
+    .dashboard-stat {padding:9px}
+    .dashboard-stat .stat-symbol {width:25px;height:25px}
+    .calendar-controls label {max-width:none}
+  }
+}
+@media print {
+  .calendar-panel,.nav-toggle,.dashboard-quick,#dashRefresh {display:none!important}
+}
+
+/* Professional branding revision: fully themed docked sidebar and real school emblem. */
+@media screen {
+  .login {padding:28px}
+  .login-shell {width:min(1120px,100%);grid-template-columns:minmax(0,1.04fr) minmax(0,.96fr);min-height:650px;border-radius:24px}
+  .login-identity {justify-content:center;text-align:center;background:linear-gradient(155deg,var(--surface),var(--surface-alt));color:var(--text);padding:clamp(28px,5vw,68px);border-right:1px solid var(--line)}
+  .login-identity::before,.login-identity::after {border-color:var(--line);box-shadow:0 0 0 40px var(--secondary),0 0 0 84px var(--surface-alt);opacity:.65}
+  .login-identity-content {display:flex;flex-direction:column;align-items:center;width:100%}
+  .school-logo-frame {display:grid;place-items:center;width:min(255px,100%);aspect-ratio:1;padding:20px;margin-bottom:22px;border:1px solid #e8eaf0;background:#fff;border-radius:32px;box-shadow:0 14px 40px var(--shadow)}
+  .school-logo {display:block;width:100%;height:auto;max-height:100%;object-fit:contain}
+  .login-identity h2 {font-size:50px;letter-spacing:-2px;color:var(--head);margin:0 0 12px;line-height:1}
+  .login-identity strong {font-size:clamp(17px,2vw,23px);line-height:1.35;margin:0 0 8px;color:var(--text)}
+  .login-identity p {color:var(--muted);margin:0;font-size:14px;max-width:340px}
+  .login-shell .loginbox {padding:clamp(24px,5vw,58px)}
+  .login-shell .loginbox h1 {margin:28px 0 8px;font-size:32px}
+  .login-shell #loginForm input {min-height:46px;border-radius:11px;padding:12px}
+  .login-shell #loginButton {margin-top:10px;min-height:48px;border-radius:11px;background:linear-gradient(115deg,var(--blue),var(--sidebar-start))}
+  .login-shell #openActivation {border:1px solid var(--line);background:transparent;color:var(--head)}
+  .login-shell #loginMsg:empty {display:none}
+  .workspace-header {min-height:80px;box-shadow:0 2px 16px var(--shadow);padding:12px 24px}
+  .header-school-logo {width:42px;height:42px;object-fit:contain;flex:none;padding:3px;border-radius:8px;background:#fff}
+  .workspace-header h1 {margin:3px 0}
+  #app .layout {grid-template-columns:250px minmax(0,1fr);gap:0;padding:0;min-height:calc(100vh - 80px)}
+  #app .layout > nav {position:sticky;top:80px;align-self:start;height:calc(100vh - 80px);height:calc(100dvh - 80px);max-height:none;overflow:auto;border:0;border-radius:0;padding:19px 12px;gap:13px;box-shadow:3px 0 18px var(--shadow);background:linear-gradient(165deg,var(--sidebar-start),var(--sidebar-end));color:#fff;scrollbar-width:thin;scrollbar-color:#ffffff50 transparent}
+  #app nav .nav-group-label {color:#e6eef7}
+  #app nav button[data-tab] {border-radius:9px;color:#fff;background:transparent;font-size:14px;padding:9px 10px}
+  #app nav button[data-tab]:hover {background:#ffffff1c;color:#fff}
+  #app nav button[data-tab].selected,#app nav button[data-tab].selected:hover {background:var(--sidebar-active);color:#fff;box-shadow:0 4px 12px #0002;font-weight:700}
+  #app nav button.selected .nav-symbol {color:#fff;background:#ffffff28}
+  #app.nav-collapsed .layout {grid-template-columns:72px minmax(0,1fr)}
+  #app.nav-collapsed .layout > nav {padding:16px 8px;gap:9px}
+  #app main {padding:24px 28px;max-width:none}
+  #dashboard.dashboard-panel {background:transparent;box-shadow:none;border:0;padding:0}
+  .dashboard-metrics {grid-template-columns:repeat(4,minmax(0,1fr));gap:15px}
+  #metrics .dashboard-stat {--tile:#175db1;--tile-end:#164684;--tile-text:#fff;min-height:132px;padding:18px;border:0;border-radius:15px;background:linear-gradient(135deg,var(--tile),var(--tile-end));color:var(--tile-text);box-shadow:0 7px 18px var(--shadow)}
+  #metrics .tone-green {--tile:#137a55;--tile-end:#125b41}
+  #metrics .tone-violet {--tile:#7352a8;--tile-end:#513586}
+  #metrics .tone-amber {--tile:#ffd46b;--tile-end:#edaf3c;--tile-text:#392600}
+  #metrics .tone-red {--tile:#ba344d;--tile-end:#921e37}
+  #metrics .tone-neutral {--tile:#53677b;--tile-end:#374a60}
+  #metrics .stat-top>span:first-child {font-size:13px;color:var(--tile-text);font-weight:700}
+  #metrics .dashboard-stat .stat-symbol {color:var(--tile-text);background:#ffffff24;border:1px solid #ffffff35;border-radius:12px;width:38px;height:38px}
+  #metrics .dashboard-stat>b {color:var(--tile-text);font-size:38px;margin:12px 0 0}
+  @media(max-width:1200px) {
+    .dashboard-metrics {grid-template-columns:repeat(3,minmax(0,1fr))}
+    #app main {padding:20px}
+  }
+  @media(min-width:801px) {
+    .workspace-header {height:80px}
+    .workspace-header #currentUser {max-height:2.5em;overflow:auto}
+  }
+  @media(max-width:800px) {
+    .login {padding:12px}
+    .login-shell {grid-template-columns:1fr;min-height:0;max-width:480px}
+    .login-identity {padding:19px 22px;border-right:0;border-bottom:1px solid var(--line);text-align:left}
+    .login-identity-content {display:grid;grid-template-columns:84px minmax(0,1fr);column-gap:16px;align-items:center}
+    .school-logo-frame {grid-column:1;grid-row:1/3;width:84px;padding:6px;border-radius:16px;margin:0}
+    .login-identity h2 {grid-column:2;font-size:36px;letter-spacing:-1px;margin:0 0 4px}
+    .login-identity strong {grid-column:2;font-size:15px;margin:0}
+    .login-identity p {display:none}
+    .login-shell .loginbox {padding:23px}
+    .login-shell .loginbox h1 {font-size:26px;margin-top:16px}
+    .workspace-header {padding:12px 14px;min-height:0;height:auto;flex-wrap:wrap}
+    .header-school-logo {width:37px;height:37px}
+    #app .layout,#app.nav-collapsed .layout {grid-template-columns:minmax(0,1fr)}
+    #app .layout > nav,#app.nav-collapsed .layout > nav {position:static;height:auto;max-height:none;padding:13px;gap:10px}
+    #app.nav-collapsed .layout > nav {display:none}
+    #app main {padding:14px;max-width:100%}
+    .dashboard-metrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    #metrics .dashboard-stat {min-height:105px;padding:12px}
+    #metrics .dashboard-stat>b {font-size:30px;margin-top:7px}
+    #metrics .dashboard-stat .stat-symbol {width:29px;height:29px;font-size:15px;flex:none}
+    #metrics .stat-top>span:first-child {font-size:12px;overflow-wrap:anywhere}
+  }
+  @media(max-width:360px) {
+    .login-shell .loginbox {padding:18px}
+    .header-school-logo {display:none}
+    #metrics .dashboard-stat {padding:9px}
+  }
+}
+
+/* A small, non-overlay credit. Reserve its own space and omit it from print. */
+@media screen {
+  :root {--credit-height:36px}
+  body {display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+  #login,#app {flex:1 0 auto;min-width:0}
+  #login {min-height:calc(100vh - var(--credit-height));min-height:calc(100dvh - var(--credit-height))}
+  #app .layout {min-height:calc(100vh - 80px - var(--credit-height));min-height:calc(100dvh - 80px - var(--credit-height))}
+  #siteCredit {box-sizing:border-box;flex:none;margin-top:auto;display:flex;align-items:center;justify-content:flex-end;text-align:right;min-height:var(--credit-height);padding:7px 22px 9px;color:var(--muted);font-size:11px;font-weight:500;line-height:1.4;overflow-wrap:anywhere}
+  @media(min-width:801px) {
+    #app .layout > nav {height:calc(100vh - 80px - var(--credit-height));height:calc(100dvh - 80px - var(--credit-height))}
+  }
+  @media(max-width:800px) {
+    #app .layout {min-height:0}
+    #siteCredit {padding:7px 14px 9px;font-size:10px}
+  }
+}
+@media print {
+  #siteCredit {display:none!important}
+}

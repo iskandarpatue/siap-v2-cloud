@@ -33,7 +33,7 @@ async function loadDeploymentInfo(){
  try{const info=await api('/api/health');say('loginEdition',deploymentLabels(info.ok&&info.database==='ready'?info:null).login);}
  catch{say('loginEdition',deploymentLabels(null).login);}
 }
-async function enter(){const me=await api('/api/me');currentAccount=me;clearActivation();show('login',false);show('app',true);const labels=deploymentLabels(me);say('appEdition',labels.title);show('demo',true);say('demo',labels.notice);say('siteRole',labels.role);const resetDate=Date.parse(me.mfa_reset_at||'');const resetRecent=Number.isFinite(resetDate)&&Math.abs(Date.now()-resetDate)<7*86400000;show('mfaRecoveryNotice',resetRecent);say('mfaRecoveryNotice',resetRecent?'MFA akun ini diatur ulang pada '+new Date(resetDate).toLocaleString('id-ID',{timeZone:'Asia/Makassar'})+' WITA. Jika tidak meminta perubahan ini, segera hubungi pengelola.':'');say('currentUser',me.name+' · '+roleLabel[me.role]+(me.class_name?' · '+me.class_name:''));document.querySelectorAll('[data-tab],[data-jump]').forEach(b=>b.hidden=!me.tabs.includes(b.dataset.tab||b.dataset.jump));show('auditDetails',me.role==='admin');show('passwordNotice',me.must_change);$('reportDay').value=me.day;await goto(me.tabs[0]);}
+async function enter(){const me=await api('/api/me');currentAccount=me;clearActivation();show('login',false);show('app',true);const labels=deploymentLabels(me);say('appEdition',labels.title);show('demo',true);say('demo',labels.notice);say('siteRole',labels.role);const resetDate=Date.parse(me.mfa_reset_at||'');const resetRecent=Number.isFinite(resetDate)&&Math.abs(Date.now()-resetDate)<7*86400000;show('mfaRecoveryNotice',resetRecent);say('mfaRecoveryNotice',resetRecent?'MFA akun ini diatur ulang pada '+new Date(resetDate).toLocaleString('id-ID',{timeZone:'Asia/Makassar'})+' WITA. Jika tidak meminta perubahan ini, segera hubungi pengelola.':'');say('currentUser',me.name+' · '+roleLabel[me.role]+(me.class_name?' · '+me.class_name:''));document.querySelectorAll('[data-tab],[data-jump]').forEach(b=>b.hidden=!me.tabs.includes(b.dataset.tab||b.dataset.jump));syncNavGroups();show('auditDetails',me.role==='admin');show('passwordNotice',me.must_change);$('reportDay').value=me.day;await goto(me.tabs[0]);}
 function setLoginPasswordVisibility(visible){
  $('password').type=visible?'text':'password';$('loginShowSecret').textContent=visible?'Sembunyikan':'Tampilkan';$('loginShowSecret').setAttribute('aria-pressed',String(visible));$('loginShowSecret').setAttribute('aria-label',visible?'Sembunyikan password':'Tampilkan password');
 }
@@ -42,9 +42,26 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)setLoginPas
 window.addEventListener('pagehide',()=>{$('password').value='';$('otp').value='';setLoginPasswordVisibility(false);});
 $('loginForm').onsubmit=async e=>{e.preventDefault();setLoginPasswordVisibility(false);$('loginButton').disabled=true;say('loginMsg','');try{await api('/api/login','POST',{user:$('user').value,password:$('password').value,otp:$('otp').value});await enter();}catch(e){say('loginMsg',e.message);}finally{$('password').value='';$('otp').value='';setLoginPasswordVisibility(false);$('loginButton').disabled=false;}};
 $('logout').onclick=async()=>{clearAccountSecrets();try{await kbmClose();await stopCamera();libEpoch++;await libStop();clearLibMember();$('libLabelDialog').close();await api('/api/logout','POST',{});$('cardDialog').close();$('correctionDialog').close();show('app',false);show('login',true);location.reload();}catch(e){globalMsg(e.message);}};
-async function goto(t){if(!currentAccount?.tabs.includes(t))return;if(tab==='accounts'&&t!=='accounts')clearAccountSecrets();if(tab==='library'&&t!=='library'){libEpoch++;await libStop();clearLibMember();$('libLabelDialog').close();}if(tab==='scan'&&t!=='scan')await stopCamera();if(tab==='kbm'&&t!=='kbm')await kbmClose();tab=t;for(const id of ['dashboard','students','scan','report','classes','settings','schedule','recap','library','accounts','backup','password','kbm'])show(id==='password'?'passwordPanel':id,id===t);document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.tab===t));globalMsg('');try{if(t==='dashboard')await dashboard();if(t==='students')await loadStudents();if(t==='classes')await loadClasses();if(t==='settings')await loadSettings();if(t==='report')await loadReport();if(t==='schedule')await loadRules();if(t==='recap')await initRecap();if(t==='library'){await libRefresh();await libNavigate('catalog');}if(t==='scan')$('scanCode').focus();if(t==='accounts'){await loadAccounts();await loadSecurityAudit();}if(t==='password')$('passwordForm').reset();if(t==='backup')await refreshBackupV1();if(t==='kbm')await kbmEnter();}catch(e){globalMsg(e.message);}}
+async function goto(t){if(!currentAccount?.tabs.includes(t))return;if(tab==='accounts'&&t!=='accounts')clearAccountSecrets();if(tab==='library'&&t!=='library'){libEpoch++;await libStop();clearLibMember();$('libLabelDialog').close();}if(tab==='scan'&&t!=='scan')await stopCamera();if(tab==='kbm'&&t!=='kbm')await kbmClose();if(tab==='report'&&t!=='report'){calendarInvalidate();$('calendarPanel').open=false;}tab=t;for(const id of ['dashboard','students','scan','report','classes','settings','schedule','recap','library','accounts','backup','password','kbm'])show(id==='password'?'passwordPanel':id,id===t);document.querySelectorAll('nav button[data-tab]').forEach(b=>{const current=b.dataset.tab===t;b.classList.toggle('selected',current);if(current)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});if(workspaceMobile.matches)setNavCollapsed(true);globalMsg('');try{if(t==='dashboard')await dashboard();if(t==='students')await loadStudents();if(t==='classes')await loadClasses();if(t==='settings')await loadSettings();if(t==='report')await loadReport();if(t==='schedule')await loadRules();if(t==='recap')await initRecap();if(t==='library'){await libRefresh();await libNavigate('catalog');}if(t==='scan')$('scanCode').focus();if(t==='accounts'){await loadAccounts();await loadSecurityAudit();}if(t==='password')$('passwordForm').reset();if(t==='backup')await refreshBackupV1();if(t==='kbm')await kbmEnter();}catch(e){globalMsg(e.message);}}
+// Workspace navigation: preserve server-provided role tabs; collapse labels, not permissions.
+const workspaceMobile=window.matchMedia('(max-width: 800px)');
+function syncNavGroups(){document.querySelectorAll('[data-nav-group]').forEach(g=>g.hidden=![...g.querySelectorAll('[data-tab]')].some(b=>!b.hidden));}
+function setNavCollapsed(value){$('app').classList.toggle('nav-collapsed',value);$('navToggle').setAttribute('aria-expanded',String(!value));$('navToggle').setAttribute('aria-label',value?'Buka menu navigasi':'Ringkas menu navigasi');}
+setNavCollapsed(workspaceMobile.matches);
+workspaceMobile.addEventListener('change',e=>setNavCollapsed(e.matches));
+$('navToggle').onclick=()=>setNavCollapsed(!$('app').classList.contains('nav-collapsed'));
 document.querySelectorAll('[data-tab],[data-jump]').forEach(b=>b.onclick=()=>goto(b.dataset.tab||b.dataset.jump));
-async function dashboard(){const {day,rows}=await api('/api/report');say('dashDay',day+' · WITA');const active=rows.filter(r=>r.active);const metrics=[['Murid aktif',active.length],['Sudah datang',active.filter(r=>r.arrival).length],['Sudah pulang',active.filter(r=>r.departure).length],['Tepat waktu',active.filter(r=>r.arrival_status==='Tepat waktu').length],['Terlambat',active.filter(r=>r.arrival_status==='Terlambat').length],['Pulang awal',active.filter(r=>r.departure_status==='Pulang awal').length],...['Izin','Sakit','Alpa','Belum tercatat'].map(x=>[x,active.filter(r=>r.arrival_status===x).length])];$('metrics').replaceChildren();for(const [l,v] of metrics){const d=document.createElement('div');d.className='metric';const s=document.createElement('span');s.textContent=l;const n=document.createElement('b');n.textContent=v;d.append(s,n);$('metrics').append(d);}}
+$('dashRefresh').onclick=()=>dashboard().catch(e=>globalMsg(e.message));
+let dashRequest=0;
+async function dashboard(){
+ const request=++dashRequest;
+ const {day,rows}=await api('/api/report');if(request!==dashRequest||tab!=='dashboard')return;
+ say('dashDay',new Date(day+'T00:00:00+08:00').toLocaleDateString('id-ID',{timeZone:'Asia/Makassar',weekday:'long',day:'numeric',month:'long',year:'numeric'})+' · WITA');
+ const active=rows.filter(r=>r.active);
+ const metrics=[['Murid aktif',active.length,'◎','blue'],['Sudah datang',active.filter(r=>r.arrival).length,'↘','green'],['Sudah pulang',active.filter(r=>r.departure).length,'↗','violet'],['Tepat waktu',active.filter(r=>r.arrival_status==='Tepat waktu').length,'✓','green'],['Terlambat',active.filter(r=>r.arrival_status==='Terlambat').length,'◷','amber'],['Pulang awal',active.filter(r=>r.departure_status==='Pulang awal').length,'◴','amber'],['Izin',active.filter(r=>r.arrival_status==='Izin').length,'I','violet'],['Sakit',active.filter(r=>r.arrival_status==='Sakit').length,'S','blue'],['Alpa',active.filter(r=>r.arrival_status==='Alpa').length,'A','red'],['Belum tercatat',active.filter(r=>r.arrival_status==='Belum tercatat').length,'?','neutral']];
+ $('metrics').replaceChildren();
+ for(const [label,value,icon,tone] of metrics){const card=document.createElement('div');card.className='metric dashboard-stat tone-'+tone;const top=document.createElement('div');top.className='stat-top';const title=document.createElement('span');title.textContent=label;const symbol=document.createElement('span');symbol.className='stat-symbol';symbol.textContent=icon;symbol.setAttribute('aria-hidden','true');top.append(title,symbol);const number=document.createElement('b');number.textContent=value;card.append(top,number);$('metrics').append(card);}
+}
 async function loadStudents(){say('studentDeleteMsg','');classes=await api('/api/classes');students=await api('/api/students');selected.clear();options();renderStudents();}
 function visibleStudents(){const q=$('search').value.toLowerCase(),c=$('classFilter').value;return students.filter(s=>(!c||s.class===c)&&[s.name,s.nis,s.class].join(' ').toLowerCase().includes(q));}
 const pendingStudentDeletes=new Set();
@@ -89,9 +106,82 @@ let reportData=null,correctionTarget=null,reportRequest=0;
 async function loadRules(){const r=await api('/api/attendance-rules');$('ruleDay').min=r.day;$('ruleDay').value=r.day;$('ruleStart').value=r.current?.start_time||'07:00';$('ruleEnd').value=r.current?.end_time||'14:30';say('currentRule',r.current?'Jadwal aktif: '+r.current.start_time+' – '+r.current.end_time+' WITA':'Jadwal belum tersedia');$('ruleRows').replaceChildren();for(const rule of r.rules){const tr=document.createElement('tr');for(const v of [rule.effective_day,rule.start_time,rule.end_time])cell(tr,v);$('ruleRows').append(tr);}}
 $('ruleForm').onsubmit=async e=>{e.preventDefault();try{if(!confirm('Simpan jadwal mulai tanggal ini? Status pada hari yang terkena perubahan akan dihitung ulang.'))return;await api('/api/attendance-rules','PUT',{day:$('ruleDay').value,start:$('ruleStart').value,end:$('ruleEnd').value});await loadRules();say('ruleMsg','Jadwal berhasil disimpan.');}catch(e){say('ruleMsg',e.message);}};
 function stateText(x){return x.absence|| (x.arrival?'Hadir: '+x.arrival+' / '+(x.departure||'belum pulang'):'Belum tercatat');}
-async function loadReport(){const request=++reportRequest,day=$('reportDay').value;const [r,audit]=await Promise.all([api('/api/report?day='+encodeURIComponent(day)),api('/api/attendance-audit?day='+encodeURIComponent(day))]);if(request!==reportRequest)return;reportData=r;$('reportDay').value=r.day;$('export').href='/api/export?day='+encodeURIComponent(r.day);const filter=$('reportClass'),old=filter.value;filter.replaceChildren(new Option('Semua rombel',''),...[...new Set(r.rows.map(s=>s.class))].sort().map(c=>new Option(c,c)));if([...filter.options].some(o=>o.value===old))filter.value=old;renderReport();$('auditRows').replaceChildren();for(const a of audit){const tr=document.createElement('tr');for(const v of [a.name+' · '+a.nis,new Date(a.changed_at).toLocaleString('id-ID',{timeZone:'Asia/Makassar'}),a.actor,stateText(a.before),stateText(a.after),a.reason])cell(tr,v);$('auditRows').append(tr);}if(!audit.length){const tr=document.createElement('tr');const td=cell(tr,'Belum ada koreksi.');td.colSpan=6;$('auditRows').append(tr);}}
+async function loadReport(){const request=++reportRequest,day=$('reportDay').value;const [r,audit]=await Promise.all([api('/api/report?day='+encodeURIComponent(day)),api('/api/attendance-audit?day='+encodeURIComponent(day))]);if(request!==reportRequest)return;reportData=r;$('reportDay').value=r.day;$('export').href='/api/export?day='+encodeURIComponent(r.day);const filter=$('reportClass'),old=filter.value;filter.replaceChildren(new Option('Semua rombel',''),...[...new Set(r.rows.map(s=>s.class))].sort().map(c=>new Option(c,c)));if(old&&!([...filter.options].some(o=>o.value===old)))filter.append(new Option(old,old));filter.value=old;renderReport();$('auditRows').replaceChildren();for(const a of audit){const tr=document.createElement('tr');for(const v of [a.name+' · '+a.nis,new Date(a.changed_at).toLocaleString('id-ID',{timeZone:'Asia/Makassar'}),a.actor,stateText(a.before),stateText(a.after),a.reason])cell(tr,v);$('auditRows').append(tr);}if(!audit.length){const tr=document.createElement('tr');const td=cell(tr,'Belum ada koreksi.');td.colSpan=6;$('auditRows').append(tr);}}
 function renderReport(){if(!reportData)return;const c=$('reportClass').value,status=$('reportStatus').value;const rows=reportData.rows.filter(s=>(!c||s.class===c)&&(!status||s.arrival_status===status));$('reportRows').replaceChildren();for(const s of rows){const tr=document.createElement('tr');for(const v of [s.nis,s.name,s.class,s.arrival,s.departure])cell(tr,v);for(const v of [s.arrival_status,s.departure_status]){const td=cell(tr,v);td.className=['Terlambat','Pulang awal'].includes(v)?'att-warn':['Tepat waktu','Sesuai jadwal'].includes(v)?'att-good':v==='Alpa'?'att-bad':'';}const action=cell(tr,'');if(currentAccount.role==='admin'&&currentAccount.siteRole==='primary')action.append(button('Koreksi',()=>openCorrection(s,reportData.day)));else action.textContent='Baca saja';$('reportRows').append(tr);}say('reportMsg',rows.length+' murid ditampilkan · CSV berisi rombel sesuai hak akses pada tanggal '+reportData.day+'.');}
 $('loadReport').onclick=()=>loadReport().catch(e=>globalMsg(e.message));$('reportClass').onchange=renderReport;$('reportStatus').onchange=renderReport;
+// Monthly calendar: read-only, one class at a time. Daily corrections stay in the existing audited flow.
+let calendarEpoch=0,calendarClassRequest=0,calendarData=null;
+const calendarCodes={H:['H','Hadir'],S:['S','Sakit'],I:['I','Izin'],A:['A','Alpa'],U:['?','Belum tercatat'],N:['—','Tidak dihitung']};
+function calendarInvalidate(message='Pilih rombel dan bulan, kemudian klik Tampilkan kalender.'){
+ calendarEpoch++;calendarData=null;show('calendarContent',false);$('calendarHead').replaceChildren();$('calendarRows').replaceChildren();say('calendarPeriod','');say('calendarMsg',message);
+}
+async function initCalendar(){
+ if(tab!=='report'||!currentAccount?.tabs.includes('report')||!$('calendarPanel').open)return;
+ const request=++calendarClassRequest;
+ calendarInvalidate('Memuat rombel…');
+ const month=$('calendarMonth');month.max=currentAccount.day.slice(0,7);if(!month.value||month.value>month.max)month.value=month.max;
+ try{
+  const data=await api('/api/attendance-calendar?month='+encodeURIComponent(month.value));
+  if(request!==calendarClassRequest||tab!=='report'||!$('calendarPanel').open)return;
+  const select=$('calendarClass'),old=select.value||$('reportClass').value;
+  select.replaceChildren(new Option('Pilih rombel',''),...data.classes.map(c=>new Option(c,c)));
+  if(data.classes.includes(old))select.value=old;else if(data.classes.length===1)select.value=data.classes[0];
+  say('calendarMsg',data.classes.length?'Pilih rombel dan bulan, kemudian klik Tampilkan kalender.':'Belum ada rombel yang tersedia.');
+ }catch(e){if(request===calendarClassRequest&&tab==='report'&&$('calendarPanel').open)say('calendarMsg',e.message);}
+}
+$('calendarPanel').addEventListener('toggle',()=>{if($('calendarPanel').open)initCalendar();else{calendarClassRequest++;calendarInvalidate();}});
+for(const id of ['calendarClass','calendarMonth','calendarDays'])$(id).onchange=()=>calendarInvalidate('Filter berubah. Klik Tampilkan kalender.');
+$('calendarLoad').onclick=loadCalendar;
+async function loadCalendar(){
+ calendarInvalidate('Memuat kalender…');const request=calendarEpoch;
+ const cl=$('calendarClass').value,month=$('calendarMonth').value,days=$('calendarDays').value;
+ if(!cl||!month){say('calendarMsg','Pilih rombel dan bulan terlebih dahulu.');return;}
+ try{
+  const query=new URLSearchParams({class:cl,month,days});
+  const data=await api('/api/attendance-calendar?'+query);
+  if(request!==calendarEpoch||tab!=='report'||!$('calendarPanel').open)return;
+  if(data.className!==cl||data.month!==month||data.daysMode!==days)throw Error('Respons kalender tidak sesuai filter.');
+  renderCalendar(data);calendarData=data;show('calendarContent',true);say('calendarMsg',data.rows.length+' murid ditampilkan.');
+ }catch(e){if(request===calendarEpoch&&tab==='report'&&$('calendarPanel').open)say('calendarMsg',e.message);}
+}
+function renderCalendar(data){
+ const dateFmt=new Intl.DateTimeFormat('id-ID',{timeZone:'UTC',month:'long',year:'numeric'});
+ say('calendarPeriod',data.className+' · '+dateFmt.format(new Date(data.month+'-01T00:00:00Z'))+' · '+(data.daysMode==='all'?'Semua tanggal':'Senin–Jumat'));
+ const header=document.createElement('tr');
+ for(const label of ['Nama murid','NIS']){const th=document.createElement('th');th.textContent=label;header.append(th);}
+ for(const d of data.dates){
+  const th=document.createElement('th');
+  if(d.counted){const b=document.createElement('button');b.type='button';b.className='calendar-day';b.textContent=d.day.slice(-2);b.title='Buka laporan '+d.day;b.setAttribute('aria-label',b.title);b.onclick=()=>openCalendarDay(d.day,data.className);th.append(b);}
+  else{th.textContent=d.day.slice(-2);th.className='cal-excluded';th.title='Tanggal tidak dihitung';}
+  header.append(th);
+ }
+ for(const key of ['H','S','I','A','U']){const th=document.createElement('th');th.textContent=calendarCodes[key][0];th.title='Jumlah '+calendarCodes[key][1];th.className='cal-total';header.append(th);}
+ $('calendarHead').replaceChildren(header);$('calendarRows').replaceChildren();
+ for(const row of data.rows){
+  const tr=document.createElement('tr');cell(tr,row.name+(row.active?'':' (nonaktif)'));cell(tr,row.nis);
+  for(const raw of row.cells){
+   const status=Object.hasOwn(calendarCodes,raw)?raw:'N',td=cell(tr,'');const span=document.createElement('span');
+   span.className='cal-'+status.toLowerCase();span.textContent=calendarCodes[status][0];span.title=calendarCodes[status][1];span.setAttribute('aria-label',calendarCodes[status][1]);td.append(span);
+  }
+  for(const key of ['H','S','I','A','U']){const td=cell(tr,row.totals[key]);td.className='cal-total';}
+  $('calendarRows').append(tr);
+ }
+ if(!data.rows.length){const tr=document.createElement('tr');cell(tr,'Tidak ada murid untuk filter ini.').colSpan=2+data.dates.length+5;$('calendarRows').append(tr);}
+}
+$('calendarRecap').onclick=async()=>{
+ const data=calendarData;if(!data||tab!=='report'||!currentAccount?.tabs.includes('recap'))return;
+ const start=data.month+'-01',last=data.dates.at(-1).day,end=last<currentAccount.day?last:currentAccount.day;
+ const filter=$('recapClass');if(![...filter.options].some(o=>o.value===data.className))filter.append(new Option(data.className,data.className));filter.value=data.className;
+ $('recapPreset').value='custom';$('recapStart').value=start;$('recapEnd').value=end;$('recapDays').value=data.daysMode;$('recapStudent').value='';
+ await goto('recap');
+};
+async function openCalendarDay(day,cl){
+ if(tab!=='report'||!currentAccount?.tabs.includes('report')||day>currentAccount.day)return;
+ $('reportDay').value=day;$('reportStatus').value='';
+ // Add selected class before loading so the existing report never intentionally shows all classes.
+ const filter=$('reportClass');if(![...filter.options].some(o=>o.value===cl))filter.append(new Option(cl,cl));filter.value=cl;
+ try{await loadReport();if(tab!=='report'||$('reportDay').value!==day)return;if(![...filter.options].some(o=>o.value===cl))filter.append(new Option(cl,cl));filter.value=cl;renderReport();$('reportDailyAnchor').scrollIntoView({block:'start'});$('reportDailyAnchor').focus({preventScroll:true});}catch(e){globalMsg(e.message);}
+}
 function toggleTimes(){const present=$('correctionStatus').value==='Hadir';show('correctionTimes',present);$('correctionArrival').required=present;}
 function openCorrection(s,day){correctionTarget={id:s.id,day};say('correctionIdentity',s.name+' · '+s.class+' · '+day);$('correctionStatus').value=s.absence||(s.arrival?'Hadir':'Belum tercatat');$('correctionArrival').value=s.arrival||'';$('correctionDeparture').value=s.departure||'';$('correctionReason').value='';say('correctionMsg','');toggleTimes();$('correctionDialog').showModal();}
 $('correctionStatus').onchange=toggleTimes;$('closeCorrection').onclick=()=>$('correctionDialog').close();$('correctionForm').onsubmit=async e=>{e.preventDefault();const status=$('correctionStatus').value;if(!correctionTarget||!confirm('Simpan koreksi ini beserta alasan ke riwayat?'))return;const b={...correctionTarget,status,reason:$('correctionReason').value,arrival:status==='Hadir'?$('correctionArrival').value:'',departure:status==='Hadir'?$('correctionDeparture').value:''};$('saveCorrection').disabled=true;try{await api('/api/attendance-correction','PUT',b);$('correctionDialog').close();try{await loadReport();globalMsg('Koreksi berhasil disimpan.');}catch(e){globalMsg('Koreksi tersimpan, tetapi laporan gagal dimuat: '+e.message);}}catch(e){say('correctionMsg',e.message);}finally{$('saveCorrection').disabled=false;}};
@@ -114,7 +204,7 @@ let recapData=null,recapRoster=[],recapToday='',recapQuery='',recapRequest=0;
 const recapKeys=['days','present','onTime','late','noRule','departed','early','missingDeparture','izin','sakit','alpa','unrecorded','verified','rate','coverage'];
 const recapLabels=['Hari-murid','Hadir','Tepat waktu','Terlambat','Tanpa jadwal','Sudah pulang','Pulang awal','Belum scan pulang','Izin','Sakit','Alpa','Belum tercatat','Terverifikasi','Hadir (%)','Kelengkapan (%)'];
 const recapFmt=v=>v===null||v===undefined?'—':typeof v==='number'?v.toLocaleString('id-ID',{maximumFractionDigits:2}):v;
-function recapPreset(){const kind=$('recapPreset').value;if(kind==='custom')return;let start=recapToday;const d=new Date(recapToday+'T00:00:00Z');if(kind==='week'){d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);start=d.toISOString().slice(0,10);}else if(kind==='month')start=recapToday.slice(0,7)+'-01';else if(kind==='semester')start=recapToday.slice(0,4)+(d.getUTCMonth()<6?'-01-01':'-07-01');$('recapStart').value=start;$('recapEnd').value=recapToday;}
+function recapPreset(){const kind=$('recapPreset').value;if(kind==='custom')return;let start=recapToday;const d=new Date(recapToday+'T00:00:00Z');if(kind==='week'){d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);start=d.toISOString().slice(0,10);}else if(kind==='month')start=recapToday.slice(0,7)+'-01';else if(kind==='threeMonths'){d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-2);start=d.toISOString().slice(0,10);}else if(kind==='semester')start=recapToday.slice(0,4)+(d.getUTCMonth()<6?'-01-01':'-07-01');$('recapStart').value=start;$('recapEnd').value=recapToday;}
 function recapStudentOptions(){const c=$('recapClass').value,el=$('recapStudent'),old=el.value;el.replaceChildren(new Option('Semua murid',''),...recapRoster.filter(s=>!c||s.class===c).map(s=>new Option(s.name+' · '+s.nis+(!s.active?' (nonaktif)':''),s.id)));if([...el.options].some(o=>o.value===old))el.value=old;}
 async function initRecap(){const [me,roster]=await Promise.all([api('/api/me'),api('/api/students')]);recapToday=me.day;recapRoster=roster;const el=$('recapClass'),old=el.value;el.replaceChildren(new Option('Semua rombel',''),...[...new Set(roster.map(s=>s.class))].sort().map(c=>new Option(c,c)));if([...el.options].some(o=>o.value===old))el.value=old;recapStudentOptions();$('recapStart').max=recapToday;$('recapEnd').max=recapToday;if($('recapPreset').value!=='custom'||!$('recapStart').value)recapPreset();await loadRecap();}
 function invalidateRecap(){recapRequest++;recapData=null;show('recapContent',false);say('recapPeriod','');say('recapMsg','Filter berubah. Klik Tampilkan rekap.');}

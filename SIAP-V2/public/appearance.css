@@ -1,6 +1,7 @@
 /* SIAP appearance: screen only. Existing A4/QR/card print styling is unchanged. */
 @media screen {
   :root {
+    --sidebar-start:#163864; --sidebar-end:#244e7d; --sidebar-active:#255fa8;
     color-scheme: light;
     --navy:#173a70; --header-end:#216982; --blue:#20558e;
     --text:#19334a; --muted:#52677e; --head:#173a70; --nav-text:#244866;
@@ -10,6 +11,7 @@
     --shadow:#18395217; --warning-text:#8a5107; --green-text:#166344; --red-text:#a42c37;
   }
   :root[data-siap-theme="emerald"] {
+    --sidebar-start:#123d37; --sidebar-end:#195b4a; --sidebar-active:#186d50;
     --navy:#124d45; --header-end:#21745c; --blue:#17634f;
     --text:#193b34; --muted:#4c6a63; --head:#164f44; --nav-text:#24534a;
     --canvas:#eaf4f0; --glow:#b6e8d2; --glow-2:#dbe9c4; --pattern:#23785b14;
@@ -17,6 +19,7 @@
     --line:#cbded5; --input-border:#a2bdb0; --input:#ffffff; --focus:#17634f; --shadow:#124d4517;
   }
   :root[data-siap-theme="royal"] {
+    --sidebar-start:#352657; --sidebar-end:#5b4085; --sidebar-active:#754aab;
     --navy:#43326f; --header-end:#7653a0; --blue:#60438f;
     --text:#342c4b; --muted:#645a79; --head:#493477; --nav-text:#4e3e71;
     --canvas:#f1edf8; --glow:#e2c9f5; --glow-2:#cdd5f3; --pattern:#7453a016;
@@ -24,6 +27,7 @@
     --line:#dcd3e8; --input-border:#b7a9ca; --input:#ffffff; --focus:#6944a4; --shadow:#43326f18;
   }
   :root[data-siap-theme="gold"] {
+    --sidebar-start:#18293c; --sidebar-end:#3b4553; --sidebar-active:#825a16;
     --navy:#152f4e; --header-end:#284763; --blue:#30577b;
     --text:#26384b; --muted:#5a6570; --head:#243e5a; --nav-text:#324f66;
     --canvas:#f6f1e6; --glow:#efe0b7; --glow-2:#d2e3ed; --pattern:#98752f16;
@@ -31,6 +35,7 @@
     --line:#ded7c7; --input-border:#b7ad97; --input:#ffffff; --focus:#886018; --shadow:#584b301b;
   }
   :root[data-siap-theme="slate"] {
+    --sidebar-start:#283848; --sidebar-end:#42596f; --sidebar-active:#456681;
     --navy:#35465b; --header-end:#52657a; --blue:#415b73;
     --text:#273649; --muted:#566575; --head:#35485f; --nav-text:#394c63;
     --canvas:#edf0f3; --glow:#d0dce7; --glow-2:#dce1e8; --pattern:#485b7316;
@@ -38,6 +43,7 @@
     --line:#d1dbe4; --input-border:#a7b6c6; --input:#ffffff; --focus:#415b73; --shadow:#26384a14;
   }
   :root[data-siap-theme="midnight"] {
+    --sidebar-start:#101a2b; --sidebar-end:#182c43; --sidebar-active:#285b85;
     color-scheme: dark;
     --navy:#172c43; --header-end:#254560; --blue:#285b85;
     --text:#e6edf5; --muted:#b7c6d7; --head:#c1dcf7; --nav-text:#d1dfef;
@@ -86,10 +92,11 @@
   .header-account {min-width:0;max-width:46%}
   .header-actions {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
   #currentUser {overflow-wrap:anywhere}
-  nav {background:var(--surface);border-color:var(--line);gap:6px}
-  nav button {color:var(--nav-text);font-size:14px;line-height:1.35}
-  nav button:hover {background:var(--surface-alt);filter:none}
-  nav button.selected,nav button.selected:hover,.mode.selected,#library .modes button.selected {background:var(--blue);color:#fff}
+  #app nav {background:linear-gradient(165deg,var(--sidebar-start),var(--sidebar-end));color:#fff;border-color:var(--sidebar-end);gap:6px}
+  #app nav button {color:#fff;font-size:14px;line-height:1.35;background:transparent}
+  #app nav button:hover {background:#ffffff1a;color:#fff;filter:none}
+  #app nav button.selected,#app nav button.selected:hover {background:var(--sidebar-active);color:#fff}
+  .mode.selected,#library .modes button.selected {background:var(--blue);color:#fff}
   main {max-width:1400px}
   .panel {background:var(--surface);border-color:var(--line);box-shadow:0 8px 32px var(--shadow);border-radius:16px}
   .panel h2 {color:var(--head);letter-spacing:-.45px}
@@ -135,9 +142,9 @@
   .appearance-name {font-size:13px;font-weight:700;line-height:1.25;padding-right:20px;overflow-wrap:anywhere}
   .appearance-desc {font-size:11px;color:var(--muted);font-weight:400;padding-right:20px}
   .theme-sample,.background-sample {height:58px;border-radius:7px;display:block;border:1px solid #00000015;overflow:hidden}
-  .theme-sample {position:relative;background:linear-gradient(to bottom,var(--sample-top) 0% 24%,var(--sample-bg) 24% 100%)}
-  .theme-sample::before {content:"";position:absolute;top:36%;left:10%;height:53%;width:24%;background:var(--sample-surface);border-radius:3px;box-shadow:inset 0 8px 0 var(--sample-accent)}
-  .theme-sample::after {content:"";position:absolute;top:36%;left:40%;height:53%;width:50%;background:var(--sample-surface);border-radius:3px;box-shadow:inset 0 4px 0 var(--sample-accent)}
+  .theme-sample {position:relative;background:linear-gradient(to right,var(--sample-top) 0% 29%,var(--sample-bg) 29% 100%)}
+  .theme-sample::before {content:"";position:absolute;top:25%;left:4%;height:13%;width:21%;background:var(--sample-accent);border-radius:3px;box-shadow:0 13px 0 #ffffff28,0 25px 0 #ffffff20}
+  .theme-sample::after {content:"";position:absolute;top:20%;left:36%;height:65%;width:57%;background:var(--sample-surface);border-radius:3px;box-shadow:inset 0 4px 0 var(--sample-accent)}
   .theme-bahari {--sample-top:#173a70;--sample-accent:#20558e;--sample-bg:#d4eaf3;--sample-surface:#fff}
   .theme-emerald {--sample-top:#124d45;--sample-accent:#17634f;--sample-bg:#d6eee1;--sample-surface:#fff}
   .theme-royal {--sample-top:#43326f;--sample-accent:#60438f;--sample-bg:#e9d8f4;--sample-surface:#fff}

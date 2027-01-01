@@ -71,8 +71,58 @@ test('Six palette definitions, four background options, print isolation and basi
  }
  for(const background of backgroundValues){assert(html.includes('name="siapBackground" value="'+background+'"'));assert(css.includes('data-siap-background="'+background+'"'))}
  for(const id of ['loginAppearance','appAppearance','appearanceDone','appearanceCloseTop','appearanceReset','appearanceStatus','appearanceDialog'])assert.equal([...html.matchAll(new RegExp('id="'+id+'"','g'))].length,1,id);
- assert.match(html,/<link rel="stylesheet" href="\/appearance.css">/);
- assert.match(html,/<script src="\/appearance.js"><\/script>/);
+ assert.match(html,/<link rel="stylesheet" href="\/appearance\.css\?v=20270101\.3">/);
+ assert.match(html,/<script src="\/appearance\.js\?v=20270101\.3"><\/script>/);
  assert.match(css,/^\s*\/\*[^]*?\*\/\s*@media screen\s*\{/);
  assert.match(css,/@media print\s*\{\s*#appearanceDialog,\.appearance-trigger\s*\{display:none!important\}/);
+});
+test('Every theme defines a distinct, high-contrast full-height sidebar palette',()=>{
+ const defaults=vars(css.match(/:root\s*\{([^}]+)\}/)[1]);
+ const colors=new Set();
+ for(const theme of themeValues){
+  const vals=theme==='bahari'?defaults:{...defaults,...vars(css.match(new RegExp(':root\\[data-siap-theme="'+theme+'"\\]\\s*\\{([^}]+)\\}'))[1])};
+  colors.add(vals['sidebar-start']);
+  for(const k of ['sidebar-start','sidebar-end','sidebar-active']){
+   assert(vals[k],theme+' missing '+k);
+   assert(ratio('#ffffff',vals[k])>=4.5,theme+' '+k+' contrast '+ratio('#ffffff',vals[k]));
+  }
+  for(const k of ['sidebar-start','sidebar-end'])assert(ratio('#e6eef7',vals[k])>=4.5);
+ }
+ assert.equal(colors.size,6);
+ assert.match(css,/#app nav\s*\{background:linear-gradient\(165deg,var\(--sidebar-start\),var\(--sidebar-end\)\)/);
+ assert.match(css,/#app nav button\.selected,#app nav button\.selected:hover\s*\{background:var\(--sidebar-active\);color:#fff/);
+});
+test('School logo and matching versioned assets exist; MFA inputs remain required',()=>{
+ const image=fs.readFileSync(path.join(publicDir,'logo-sekolah.png'));
+ assert.equal(require('node:crypto').createHash('sha256').update(image).digest('hex'),'26d8d4367ed9ccf2b5ea7ee9b56732f979c5b7feabcb415ef62d5b3c12c09258');
+ for(const asset of ['style.css','appearance.css','workspace.css','appearance.js','app.js','logo-sekolah.png']){
+  assert(html.includes('/'+asset+'?v=20270101.3'),asset);
+  assert(fs.existsSync(path.join(publicDir,asset)));
+ }
+ assert.match(html,/<img class="school-logo"[^>]*alt="Logo SMAN 1 Batudaa Pantai"/);
+ assert.match(html,/<input id="password"[^>]*type="password"[^>]*required/);
+ assert.match(html,/<input id="otp"[^>]*autocomplete="one-time-code"[^>]*required/);
+ assert.match(html,/<button id="openActivation"/);
+ const workspace=fs.readFileSync(path.join(publicDir,'workspace.css'),'utf8');
+ assert.match(workspace,/#app \.layout > nav\s*\{[^}]+height:calc\(100dvh - 80px\)[^}]+background:linear-gradient\(165deg,var\(--sidebar-start\),var\(--sidebar-end\)\)/);
+ assert.match(workspace,/#app nav button\[data-tab\]\.selected,#app nav button\[data-tab\]\.selected:hover\s*\{background:var\(--sidebar-active\);color:#fff/);
+ assert.match(workspace,/#metrics \.dashboard-stat\s*\{[^}]+background:linear-gradient\(135deg,var\(--tile\),var\(--tile-end\)\)/);
+});
+test('SIAP favicon has local browser assets at useful sizes and independent screen-only credit',()=>{
+ const png=fs.readFileSync(path.join(publicDir,'favicon.png'));
+ assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+ assert.equal(png.readUInt32BE(16),32);assert.equal(png.readUInt32BE(20),32);
+ const ico=fs.readFileSync(path.join(publicDir,'favicon.ico'));
+ assert.equal(ico.readUInt16LE(0),0);assert.equal(ico.readUInt16LE(2),1);
+ const count=ico.readUInt16LE(4),sizes=[];
+ for(let i=0;i<count;i++){const at=6+i*16;assert.equal(ico[at],ico[at+1]);sizes.push(ico[at]);const len=ico.readUInt32LE(at+8),offset=ico.readUInt32LE(at+12);assert(len>0&&offset+len<=ico.length)}
+ assert.deepEqual(sizes.sort((a,b)=>a-b),[16,32,48,64]);
+ assert.match(html,/<link rel="icon" href="\/favicon\.ico\?v=20270101\.3" type="image\/x-icon">/);
+ assert.match(html,/<link rel="icon" href="\/favicon\.png\?v=20270101\.3" type="image\/png" sizes="32x32">/);
+ assert.equal([...html.matchAll(/By\. Pk Guru Iskandar - Tim IT SMANBATPAN/g)].length,1);
+ assert.match(html,/<footer id="siteCredit" class="site-credit no-print"><span>By\. Pk Guru Iskandar - Tim IT SMANBATPAN<\/span><\/footer>\s*<\/body>/);
+ const workspace=fs.readFileSync(path.join(publicDir,'workspace.css'),'utf8');
+ assert.match(workspace,/#siteCredit\s*\{[^}]*justify-content:flex-end[^}]*font-size:11px/);
+ assert.match(workspace,/@media print\s*\{\s*#siteCredit\s*\{display:none!important\}/);
+ assert.doesNotMatch(workspace,/#siteCredit\s*\{[^}]*position:\s*(?:fixed|absolute)/);
 });
